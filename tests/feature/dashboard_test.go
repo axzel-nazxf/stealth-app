@@ -38,8 +38,19 @@ func TestDashboardSectionsRespectRolesAndAvailability(t *testing.T) {
 	client.Get("/admin/incidents").AssertRedirect("/login")
 	client.Get("/dashboard/storage").AssertRedirect("/login")
 	client.ActingAs(&customer).Get("/dashboard/storage").AssertOK().AssertInertia("dashboard/Overview").
-		AssertProp("section.status", "Unavailable").AssertPropCount("navigation", 4).
+		AssertProp("section.status", "Browser preview").AssertPropCount("navigation", 4).
 		AssertPropMissing("publishedSites").AssertHeaderContains("Cache-Control", "no-store")
+	for _, path := range []string{
+		"/dashboard/databases",
+		"/dashboard/monitoring",
+		"/dashboard/notifications",
+		"/dashboard/activity-logs",
+	} {
+		client.ActingAs(&customer).Get(path).AssertOK().AssertInertia("dashboard/Overview").
+			AssertProp("section.status", "Browser preview").AssertPropCount("navigation", 4)
+	}
+	client.ActingAs(&customer).Get("/dashboard/billing").AssertOK().AssertInertia("dashboard/Overview").
+		AssertProp("section.status", "Unavailable")
 	client.ActingAs(&customer).Get("/admin/customers").AssertForbidden()
 	client.ActingAs(&admin).Get("/admin/customers").AssertOK().AssertInertia("dashboard/Overview").
 		AssertPropMissing("section.status").AssertPropCount("navigation", 3).AssertPropCount("adminCustomers", 1)

@@ -1,4 +1,5 @@
 import { Link } from '@inertiajs/react';
+import { lazy, Suspense } from 'react';
 import { ProjectRows } from './WorkspaceProjects';
 import {
   ArrowRight,
@@ -9,6 +10,8 @@ import {
   LifeBuoy,
   type LucideIcon,
 } from 'lucide-react';
+
+const LocalTools = lazy(() => import('./LocalTools'));
 
 export type Section = {
   key: string;
@@ -88,6 +91,12 @@ export function DashboardSection({
   const showAdminCustomers = admin && section.key === 'customers';
   const showAdminProjects = admin && section.key === 'services';
   const statusLink = ['incidents', 'monitoring'].includes(section.key);
+  const localPage =
+    !admin &&
+    (['storage', 'databases', 'monitoring', 'notifications'].includes(
+      section.key,
+    ) ||
+      section.key === 'activity-logs');
   const unavailable = !(
     overview ||
     sites ||
@@ -96,6 +105,29 @@ export function DashboardSection({
     showAdminCustomers ||
     showAdminProjects
   );
+
+  if (localPage)
+    return (
+      <Suspense
+        fallback={
+          <main className="sd-workspace-home">
+            <p role="status">Opening browser preview…</p>
+          </main>
+        }
+      >
+        <LocalTools
+          page={
+            section.key as
+              | 'storage'
+              | 'databases'
+              | 'monitoring'
+              | 'notifications'
+              | 'activity-logs'
+          }
+          email={auth.email}
+        />
+      </Suspense>
+    );
 
   return (
     <main className="sd-workspace-home">

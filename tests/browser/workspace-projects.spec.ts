@@ -683,7 +683,7 @@ test('restored navigation opens role-specific pages without preview controls', a
       await expect(tab.locator('#sd-content')).toBeFocused();
       if (tab === page) {
         await expect(
-          tab.getByRole('main').getByText('Unavailable', { exact: true }),
+          tab.getByRole('main').getByText('Browser preview', { exact: true }),
         ).toBeVisible();
       }
       await expect(
