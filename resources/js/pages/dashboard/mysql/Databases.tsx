@@ -27,6 +27,7 @@ import { useActivity } from '../observe/journal';
 type Props = {
   scope: string;
   workspace: string;
+  localOnly?: boolean;
   origin?: { label: string; id?: string };
   link: (id: string) => void;
   unlink: (id: string) => void;
@@ -35,6 +36,7 @@ const tabs = ['Tables', 'SQL editor', 'Backups', 'Connection'] as const;
 export default function Databases({
   scope,
   workspace,
+  localOnly = false,
   origin,
   link,
   unlink,
@@ -53,6 +55,7 @@ export default function Databases({
   const [busy, setBusy] = useState(false);
   const [queries, setQueries] = useState<Record<string, string[]>>({});
   const list = catalog?.databases ?? [];
+  const visibleTabs = localOnly ? tabs.slice(0, 3) : tabs;
   const db = list.find((d) => d.id === id);
   const table = db?.tables.find((t) => t.name === tableName) ?? db?.tables[0];
   function browse(next = '') {
@@ -276,16 +279,16 @@ export default function Databases({
         )}
       </div>
       <div className="sd-source-line">
-        <span className="sd-tag">
-          {db ? 'Browser database' : 'Local databases'}
-        </span>
+        <span className="sd-tag">Browser preview</span>
         <p>
-          {db
-            ? 'Tables and SQL exports use the browser copy. Choose MySQL server in SQL editor or Backups for live data.'
-            : 'Browser databases and laptop MySQL servers are stored separately.'}
+          {localOnly
+            ? 'Tables, read-only queries and snapshots stay in this browser. No hosted MySQL service or connection credentials are used.'
+            : db
+              ? 'Tables and SQL exports use the browser copy. Choose MySQL server in SQL editor or Backups for live data.'
+              : 'Browser databases and laptop MySQL servers are stored separately.'}
         </p>
       </div>
-      {!db && <Server workspace={workspace} />}
+      {!localOnly && !db && <Server workspace={workspace} />}
       {origin && !origin.id && (
         <p>Choose or create a database to link to {origin.label}.</p>
       )}
@@ -325,7 +328,7 @@ export default function Databases({
       {db && (
         <>
           <div className="my-tabs">
-            {tabs.map((t) => (
+            {visibleTabs.map((t) => (
               <button
                 key={t}
                 aria-pressed={tab === t}
@@ -350,8 +353,8 @@ export default function Databases({
               show={show}
             />
           )}
-          {tab === 'SQL editor' && (
-            <LiveTools workspace={workspace} db={db} mode="query">
+          {tab === 'SQL editor' &&
+            (localOnly ? (
               <Query
                 tables={db.tables}
                 table={table}
@@ -366,10 +369,26 @@ export default function Databases({
                   }))
                 }
               />
-            </LiveTools>
-          )}
-          {tab === 'Backups' && (
-            <LiveTools workspace={workspace} db={db} mode="backup">
+            ) : (
+              <LiveTools workspace={workspace} db={db} mode="query">
+                <Query
+                  tables={db.tables}
+                  table={table}
+                  history={queries[id] ?? []}
+                  remember={(sql) =>
+                    setQueries((previous) => ({
+                      ...previous,
+                      [id]: [
+                        sql,
+                        ...(previous[id] ?? []).filter((q) => q !== sql),
+                      ].slice(0, 20),
+                    }))
+                  }
+                />
+              </LiveTools>
+            ))}
+          {tab === 'Backups' &&
+            (localOnly ? (
               <section className="my-sub">
                 <div className="my-bar">
                   <h2>Local snapshots</h2>
@@ -425,9 +444,66 @@ export default function Databases({
                   </div>
                 ))}
               </section>
-            </LiveTools>
-          )}
-          {tab === 'Connection' && (
+            ) : (
+              <LiveTools workspace={workspace} db={db} mode="backup">
+                <section className="my-sub">
+                  <div className="my-bar">
+                    <h2>Local snapshots</h2>
+                    <button
+                      className="sd-primary"
+                      disabled={busy || db.backups.length >= 5}
+                      onClick={() =>
+                        void run(() =>
+                          replace(
+                            {
+                              ...db,
+                              backups: [
+                                { at: Date.now(), tables: db.tables },
+                                ...db.backups,
+                              ],
+                            },
+                            'Backup created.',
+                          ),
+                        )
+                      }
+                    >
+                      Create backup
+                    </button>
+                  </div>
+                  <p>
+                    Keep up to five snapshots here. Export MySQL for a separate
+                    copy.
+                  </p>
+                  {!db.backups.length && <p>No backups yet.</p>}
+                  {db.backups.map((b) => (
+                    <div className="my-bar" key={b.at}>
+                      <b>{new Date(b.at).toLocaleString('en-GB')}</b>
+                      <span>Tables {b.tables.length}</span>
+                      <button
+                        disabled={busy}
+                        onClick={() => {
+                          setSnapshot(b.at);
+                          show('Restore backup');
+                        }}
+                      >
+                        Restore
+                      </button>
+                      <button
+                        disabled={busy}
+                        className="sd-danger"
+                        onClick={() => {
+                          setSnapshot(b.at);
+                          show('Delete backup');
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  ))}
+                </section>
+              </LiveTools>
+            ))}
+          {tab === 'Connection' && !localOnly && (
             <section className="my-sub">
               <Server workspace={workspace} db={db} />
               <h2>MySQL client example</h2>

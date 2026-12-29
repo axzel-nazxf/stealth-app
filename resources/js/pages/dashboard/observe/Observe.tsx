@@ -25,6 +25,8 @@ type Props = {
   projects: Project[];
   selection?: string;
   navigate: (dest: string, id?: string) => void;
+  loadSamples?: () => void;
+  clearSamples?: () => void;
 };
 const services = (projects: Project[]) =>
   projects.flatMap((p) =>
@@ -195,7 +197,13 @@ function Preferences({
     </Modal>
   );
 }
-function Monitoring({ journal, projects, selection, navigate }: Props) {
+function Monitoring({
+  journal,
+  projects,
+  selection,
+  navigate,
+  loadSamples,
+}: Props) {
   const list = services(projects);
   const [project, setProject] = useState('');
   const [filter, setFilter] = useState(false);
@@ -225,10 +233,12 @@ function Monitoring({ journal, projects, selection, navigate }: Props) {
   if (!list.length)
     return (
       <div className="ob-empty">
-        <h2>No services to monitor</h2>
-        <p>Add a service to a project to see its resource usage.</p>
-        <button className="sd-border" onClick={() => navigate('Projects')}>
-          View projects
+        <h2>No sample services loaded</h2>
+        <p>
+          Monitoring shows simulated CPU and memory readings for local examples.
+        </p>
+        <button className="sd-primary" onClick={loadSamples}>
+          Load sample services
         </button>
       </div>
     );
@@ -572,6 +582,11 @@ export default function Observe(props: Props) {
           <button className="sd-border" onClick={() => setEditing(true)}>
             <SlidersHorizontal />
             {monitor ? 'Usage alert' : 'Notification preferences'}
+          </button>
+        )}
+        {monitor && props.projects.length > 0 && props.clearSamples && (
+          <button className="sd-border" onClick={props.clearSamples}>
+            Clear sample services
           </button>
         )}
       </div>

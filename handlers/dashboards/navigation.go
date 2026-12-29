@@ -22,14 +22,14 @@ var customerNavigation = []group{
 		{Key: "deployments", Title: "Deployments", URL: "/dashboard/deployments", Status: "Static sites", Detail: "Review published static releases. Open a project to publish an update or check its backend hosting availability."},
 	}},
 	{Label: "Resources", Sections: []section{
-		{Key: "storage", Title: "Storage", URL: "/dashboard/storage", Status: "Unavailable", Detail: "Managed object storage and workspace bucket access are awaiting production integration."},
-		{Key: "databases", Title: "Databases", URL: "/dashboard/databases", Status: "Unavailable", Detail: "Managed databases, the SQL editor and database backups are awaiting production provisioning."},
+		{Key: "storage", Title: "Storage", URL: "/dashboard/storage", Status: "Browser preview", Detail: "Manage private files in this browser. Files stay on this device and are not uploaded to Stealth."},
+		{Key: "databases", Title: "Databases", URL: "/dashboard/databases", Status: "Browser preview", Detail: "Explore sample databases in this browser. No hosted MySQL service is provisioned."},
 		{Key: "domains", Title: "Domains", URL: "/dashboard/domains", Status: "Hosted domains", Detail: "Find the managed hostnames for your published static sites. Custom domain verification is unavailable."},
 	}},
 	{Label: "Observe", Sections: []section{
-		{Key: "monitoring", Title: "Monitoring", URL: "/dashboard/monitoring", Status: "Unavailable", Detail: "Per-project metrics, uptime and alerts are awaiting a production telemetry source."},
-		{Key: "notifications", Title: "Notifications", URL: "/dashboard/notifications", Status: "Unavailable", Detail: "The workspace inbox is awaiting server-side event delivery."},
-		{Key: "activity-logs", Title: "Activity Logs", URL: "/dashboard/activity-logs", Status: "Unavailable", Detail: "Workspace activity is awaiting a durable server-side event log."},
+		{Key: "monitoring", Title: "Monitoring", URL: "/dashboard/monitoring", Status: "Browser preview", Detail: "Explore simulated service metrics and alerts in this browser."},
+		{Key: "notifications", Title: "Notifications", URL: "/dashboard/notifications", Status: "Browser preview", Detail: "Review local preview events. No email or device notifications are sent."},
+		{Key: "activity-logs", Title: "Activity Logs", URL: "/dashboard/activity-logs", Status: "Browser preview", Detail: "Review and export activity recorded by this browser preview."},
 	}},
 	{Label: "Workspace", Sections: []section{
 		{Key: "billing", Title: "Billing", URL: "/dashboard/billing", Status: "Unavailable", Detail: "Subscriptions, payments and invoices are awaiting production billing integration."},
