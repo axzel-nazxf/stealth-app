@@ -1,0 +1,57 @@
+.sd main.sd-settings {
+  max-width: 970px;
+  overflow-wrap: anywhere;
+  & .st-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 42%);
+    align-items: baseline;
+    gap: 32px;
+    border-top: 1px solid var(--line);
+    padding: 18px 0;
+  }
+  & .st-row > * {
+    min-width: 0;
+  }
+  & .st-row > button {
+    justify-self: start;
+  }
+  & label,
+  & b {
+    font-weight: 500;
+  }
+  & p:not(:empty) {
+    margin-top: 4px;
+  }
+  & input,
+  & select {
+    margin: 0;
+    color: var(--ink);
+  }
+  & select {
+    cursor: pointer;
+  }
+  & :is(input, select):hover {
+    border-color: var(--muted);
+  }
+  & .st-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+  & button:disabled {
+    background: var(--rail);
+    color: var(--muted);
+    cursor: not-allowed;
+    border: 1px solid var(--line);
+  }
+  & button:active:enabled {
+    box-shadow: inset 0 0 0 1px var(--muted);
+  }
+  @media (max-width: 720px) {
+    & .st-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+  }
+}

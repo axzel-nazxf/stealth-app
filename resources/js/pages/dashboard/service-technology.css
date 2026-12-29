@@ -1,0 +1,102 @@
+.sd {
+  & .sd-service-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--line);
+    border-radius: var(--sd-control-radius);
+    background: var(--rail);
+    color: var(--secondary);
+  }
+
+  & .sd-tech-logo {
+    display: block;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    object-fit: contain;
+  }
+
+  & .sd-resource-icon .sd-tech-logo {
+    width: 20px;
+    height: 20px;
+  }
+
+  & .sd-tech-picker {
+    min-width: 0;
+  }
+
+  & :is(.sd-tech-picker, .sc-kinds) legend {
+    padding: 0;
+    font-weight: 500;
+    margin-bottom: 4px;
+  }
+
+  & .sd-tech-picker p {
+    margin-bottom: 12px;
+  }
+
+  & .sd-tech-choices {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  & .sd-tech-choices label {
+    position: relative;
+    display: block;
+    min-width: 0;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  & .sd-tech-choices input {
+    position: absolute;
+    inset: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+  }
+
+  & .sd-tech-choices label > span {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 4px;
+    min-height: 64px;
+    border: 1px solid var(--line);
+    border-radius: var(--sd-control-radius);
+    background: var(--rail);
+    font-size: 13px;
+    text-align: center;
+  }
+
+  & .sd-tech-choices label:hover > span {
+    background: var(--hover);
+  }
+
+  & .sd-tech-choices input:checked + span {
+    border-color: var(--blue);
+    background: var(--blue-wash);
+  }
+
+  & .sd-tech-choices input:focus-visible + span {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
+
+  & .sd-tech-choices .sd-tech-none {
+    grid-column: 1 / -1;
+  }
+
+  & .sd-tech-choices .sd-tech-none > span {
+    flex-direction: row;
+    min-height: 36px;
+    gap: 8px;
+  }
+}

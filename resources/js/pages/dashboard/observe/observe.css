@@ -1,0 +1,243 @@
+.sd main.ob {
+  & dialog.ob-log {
+    width: min(780px, 95vw);
+  }
+  & .ob-event > div {
+    min-width: 0;
+  }
+  & .ob-event .ob-actions {
+    max-width: 270px;
+  }
+  max-width: 1300px;
+  font-variant-numeric: tabular-nums;
+  & p,
+  & small,
+  & time,
+  & .ob-bar > span {
+    font-size: 13px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  & small {
+    display: block;
+    font-weight: 400;
+    margin: 3px 0 0;
+    font-size: 12px;
+  }
+  & > p {
+    margin: 7px 0 26px;
+  }
+  & p[role='alert'],
+  & [data-issue='true'] {
+    color: var(--danger);
+  }
+  & :is(.ob-heading, .ob-bar, .ob-actions, .ob-modes, .ob-check) {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  & .ob-heading {
+    justify-content: space-between;
+  }
+  & .ob-bar {
+    margin: 16px 0;
+    align-items: end;
+    gap: 14px;
+  }
+  & .ob-bar > :last-child {
+    margin-left: auto;
+  }
+  & .ob-bar > span {
+    padding-bottom: 6px;
+  }
+  & .ob-bar label {
+    min-width: 0;
+    font-size: 13px;
+  }
+  & .ob-bar :is(select, input) {
+    min-width: 110px;
+    max-width: 245px;
+  }
+  & .ob-check {
+    cursor: pointer;
+    font-size: 13px;
+    flex-wrap: nowrap;
+    min-height: 38px;
+  }
+  & .ob-check input[type='checkbox'] {
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    flex-shrink: 0;
+    margin: 0;
+    accent-color: var(--blue);
+    cursor: pointer;
+  }
+  & .ob-empty {
+    padding: 36px 0;
+    border-top: 1px solid var(--line);
+  }
+  & .ob-empty p {
+    margin: 6px 0 14px;
+  }
+  & .ob-modes {
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 20px;
+  }
+  & .ob-modes button {
+    border-radius: 0;
+    min-height: 40px;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+  }
+  & .ob-modes [aria-pressed='true'] {
+    color: var(--ink);
+    border-bottom-color: var(--ink);
+  }
+  & button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  & button:not(:disabled):active {
+    box-shadow: inset 0 0 0 1px var(--dot);
+  }
+  & .ob-columns {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1.2fr) repeat(3, minmax(0, 1fr)) 18px;
+    align-items: center;
+    gap: 14px;
+    text-align: left;
+    padding: 10px;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    overflow-wrap: anywhere;
+  }
+  & div.ob-columns {
+    background: var(--rail);
+    font-size: 12px;
+    color: var(--muted);
+    border-top: 1px solid var(--line);
+  }
+  & .ob-service {
+    min-height: 66px;
+  }
+  & .ob-service + p {
+    margin-top: 14px;
+  }
+  & .ob-meter {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  & .ob-meter span {
+    display: none;
+  }
+  & meter {
+    height: 10px;
+    width: min(7vw, 90px);
+    border: 0;
+    min-width: 0;
+  }
+  & meter::-webkit-meter-bar {
+    border: 0;
+    background: var(--line);
+    border-radius: 2px;
+  }
+  & meter::-webkit-meter-optimum-value {
+    background: var(--blue);
+  }
+  & .ob-event {
+    border-top: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr) auto;
+    gap: 14px;
+    padding: 16px 0;
+    align-items: center;
+    font-size: 13px;
+  }
+  & .ob-event time {
+    font-size: 12px;
+  }
+  & .ob-event[data-unread='true'] time {
+    color: var(--blue);
+    font-weight: 600;
+  }
+  & .ob-event[data-unread='true'] time::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    background: currentColor;
+    border-radius: 50%;
+    margin-right: 7px;
+    vertical-align: middle;
+  }
+  & .ob-actions {
+    gap: 2px;
+  }
+  & .ob-charts {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  & .ob-charts .sv-time button[aria-pressed='true'] {
+    background: var(--hover);
+  }
+  & .ob-detail .ob-bar {
+    align-items: center;
+  }
+  @media (max-width: 950px) {
+    & .ob-event {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+      padding: 12px 0;
+    }
+    & .ob-actions {
+      margin-left: -9px;
+    }
+    & .ob-bar > :last-child {
+      margin-left: 0;
+    }
+  }
+  @media (max-width: 700px) {
+    padding: 24px 16px;
+    & .ob-bar {
+      gap: 8px;
+    }
+    & .ob-bar label {
+      flex: 1 1 130px;
+    }
+    & .ob-bar :is(input, select) {
+      max-width: 100%;
+      min-width: 0;
+    }
+    & div.ob-columns {
+      display: none;
+    }
+    & button.ob-columns {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 16px;
+      gap: 8px;
+      padding: 14px 2px;
+    }
+    & .ob-columns > svg {
+      grid-area: 1/3/3/4;
+    }
+    & .ob-meter {
+      gap: 5px;
+      font-size: 12px;
+    }
+    & .ob-meter span {
+      display: inline;
+      color: var(--muted);
+    }
+    & meter {
+      width: 10vw;
+    }
+    & .ob-bar + .ob-service {
+      border-top: 1px solid var(--line);
+    }
+  }
+}

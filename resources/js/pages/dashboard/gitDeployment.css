@@ -1,0 +1,72 @@
+.sd .gd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overflow-wrap: anywhere;
+  & code {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  & .gd-state {
+    border-block: 1px solid var(--line);
+    padding: 12px 0;
+  }
+  & .gd-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    text-align: left;
+    padding: 12px 6px;
+    gap: 12px;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+  }
+  & button:disabled {
+    cursor: wait;
+    color: var(--muted);
+    background: var(--rail);
+  }
+  & button:enabled:active,
+  & a:active {
+    outline: 1px solid var(--muted);
+  }
+  & select,
+  & summary {
+    cursor: pointer;
+  }
+  & summary:hover {
+    background: var(--hover);
+  }
+  & .gd-runtime {
+    font-variant-numeric: tabular-nums;
+    display: grid;
+    gap: 6px;
+  }
+  & .gd-events {
+    max-height: 220px;
+    overflow-y: auto;
+    list-style: none;
+    padding: 0;
+    & li {
+      margin-top: 10px;
+      border-top: 1px solid var(--line);
+      padding-block: 8px;
+    }
+  }
+  & pre {
+    white-space: pre-wrap;
+    font-size: 12px;
+    padding: 10px;
+    background: var(--rail);
+  }
+  & select:hover,
+  & input:hover {
+    border-color: var(--muted);
+  }
+  & a {
+    justify-content: center;
+  }
+  & h2 {
+    margin-bottom: 0;
+  }
+}

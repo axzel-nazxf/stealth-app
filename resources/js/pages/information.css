@@ -1,0 +1,367 @@
+html:has(.stealth-info) {
+  scrollbar-gutter: auto;
+}
+
+.stealth-info {
+  --si-bg: #f7f8fa;
+  --si-surface: var(--color-shade-light-1);
+  --si-ink: var(--color-shade-light-12);
+  --si-muted: #59606a;
+  --si-line: #e0e2e6;
+  --si-hover: #eef0f3;
+  --si-focus: var(--cloud-light-11);
+  --si-good: #16734e;
+  --si-bad: #b42332;
+  min-height: 100dvh;
+  background: var(--si-bg);
+  color: var(--si-ink);
+  font:
+    14px/1.5 'Geist Variable',
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
+
+  & .si-wrap {
+    max-width: 1280px;
+    margin-inline: auto;
+    padding-inline: clamp(16px, 4vw, 48px);
+  }
+
+  & .si-header {
+    background: var(--si-surface);
+    border-bottom: 1px solid var(--si-line);
+  }
+
+  & .si-header .si-wrap {
+    display: flex;
+    align-items: center;
+    gap: clamp(8px, 3vw, 32px);
+    min-height: 64px;
+  }
+
+  & nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: auto;
+  }
+
+  & a,
+  & button,
+  & select,
+  & summary {
+    min-height: 40px;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  & a,
+  & button,
+  & summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: 8px;
+    padding: 0 12px;
+    transition:
+      background-color 120ms ease-out,
+      color 120ms ease-out;
+  }
+
+  & :is(a, button, summary, select):hover {
+    background: var(--si-hover);
+  }
+
+  & :focus-visible {
+    outline: 2px solid var(--si-focus);
+    outline-offset: 2px;
+  }
+
+  & nav a {
+    color: var(--si-muted);
+  }
+
+  & nav a[aria-current='page'] {
+    color: var(--si-ink);
+    background: var(--si-hover);
+  }
+
+  & .si-brand {
+    margin-inline-start: -8px;
+    padding-inline: 8px;
+    font-size: 18px;
+    font-weight: 500;
+  }
+
+  & .si-sign-in {
+    margin-inline-start: auto;
+    border: 1px solid var(--si-line);
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+
+  & svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.5;
+  }
+
+  & .si-brand svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  & main {
+    padding-block: clamp(40px, 7vw, 96px) 64px;
+  }
+
+  & .si-status {
+    max-width: 840px;
+  }
+
+  & .si-heading {
+    margin-bottom: 28px;
+  }
+
+  & .si-pricing-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 16px 32px;
+  }
+
+  & h1 {
+    font-size: clamp(32px, 5vw, 52px);
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+
+  & h2 {
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  & p {
+    color: var(--si-muted);
+  }
+
+  & .si-heading p {
+    margin-top: 12px;
+    font-size: 16px;
+    max-width: 54ch;
+  }
+
+  & label {
+    display: grid;
+    gap: 4px;
+    color: var(--si-muted);
+  }
+
+  & button,
+  & select {
+    border: 1px solid var(--si-line);
+    border-radius: 8px;
+    background: var(--si-surface);
+    padding-inline: 12px;
+  }
+
+  & select {
+    min-width: 128px;
+  }
+
+  & button:disabled {
+    color: var(--si-muted);
+    cursor: wait;
+  }
+
+  & .si-plans {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(228px, 100%), 1fr));
+    align-items: start;
+    gap: 16px;
+  }
+
+  & :is(.si-plan, .si-health) {
+    min-width: 0;
+    border: 1px solid var(--si-line);
+    border-radius: 12px;
+    background: var(--si-surface);
+  }
+
+  & .si-plan-heading {
+    min-height: 112px;
+    padding: 20px 16px;
+    border-bottom: 1px solid var(--si-line);
+  }
+
+  & .si-plan-heading p {
+    margin-top: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  & .si-plan-heading strong {
+    display: inline-block;
+    color: var(--si-ink);
+    font-weight: 500;
+    font-size: 24px;
+    line-height: 32px;
+    letter-spacing: -0.02em;
+  }
+
+  & dl {
+    display: grid;
+    gap: 8px;
+    padding: 16px;
+  }
+
+  & dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  & dt {
+    color: var(--si-muted);
+  }
+
+  & dd {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  & details {
+    border-top: 1px solid var(--si-line);
+  }
+
+  & summary {
+    display: flex;
+    justify-content: space-between;
+    padding-inline: 16px;
+    list-style: none;
+  }
+
+  & summary::-webkit-details-marker {
+    display: none;
+  }
+
+  & details[open] summary svg {
+    transform: rotate(180deg);
+  }
+
+  & .si-result,
+  & .si-check {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 16px;
+  }
+
+  & .si-result {
+    padding-block: 24px;
+  }
+
+  & .si-health-icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    background: var(--si-hover);
+    color: var(--si-focus);
+  }
+
+  & :is(.si-endpoint, time) {
+    font:
+      400 12px/16px ui-monospace,
+      ui-monospace,
+      monospace;
+    color: var(--si-muted);
+  }
+
+  & .si-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-inline-start: auto;
+    color: var(--si-muted);
+    font-weight: 500;
+  }
+
+  & .si-state::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  & .si-state[data-status='Available'] {
+    color: var(--si-good);
+  }
+
+  & .si-state:is([data-status='Unavailable'], [data-status='Check failed']) {
+    color: var(--si-bad);
+  }
+
+  & .si-check {
+    justify-content: space-between;
+    border-top: 1px solid var(--si-line);
+  }
+
+  & .si-error-code {
+    display: block;
+    margin-bottom: 12px;
+    color: var(--si-muted);
+    font:
+      400 14px/20px ui-monospace,
+      ui-monospace,
+      monospace;
+  }
+
+  & .si-back {
+    margin-top: 4px;
+    background: var(--si-ink);
+    color: var(--si-bg);
+  }
+
+  & .si-back:hover {
+    background: color-mix(in srgb, var(--si-ink) 80%, var(--si-bg));
+  }
+
+  @media (max-width: 360px) {
+    & .si-header .si-wrap {
+      gap: 4px;
+    }
+
+    & nav a {
+      padding-inline: 8px;
+    }
+
+    & .si-sign-in svg {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & :is(a, button, summary) {
+      transition: none;
+    }
+  }
+}
+
+.dark .stealth-info {
+  --si-bg: #141517;
+  --si-surface: #1a1b1e;
+  --si-ink: #f1f2f4;
+  --si-muted: #a3a7ae;
+  --si-line: #2c2e33;
+  --si-hover: #24262b;
+  --si-focus: var(--cloud-dark-11);
+  --si-good: #62d5a0;
+  --si-bad: #ff9e9e;
+  color-scheme: dark;
+}
