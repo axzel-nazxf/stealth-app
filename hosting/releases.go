@@ -76,7 +76,10 @@ WHERE projects.user_id = ? AND sites.workspace_project_id <> ?`, project.UserID,
 		site.FileCount = len(bundle.assets)
 		site.SizeBytes = bundle.size
 		site.PublishedAt = new(date.Now(ctx))
-		return model.Save(ctx, &site)
+		if err := model.Save(ctx, &site); err != nil {
+			return err
+		}
+		return project.RecordChange(ctx)
 	})
 }
 
@@ -111,7 +114,10 @@ func Unpublish(ctx context.Context, project models.WorkspaceProject, revision in
 		site.PublishedAt = nil
 		site.FileCount = 0
 		site.SizeBytes = 0
-		return model.Save(ctx, &site)
+		if err := model.Save(ctx, &site); err != nil {
+			return err
+		}
+		return project.RecordChange(ctx)
 	})
 }
 

@@ -55,17 +55,26 @@ test('workspace projects are durable and private', async ({
     await expect(page.locator('main')).toBeVisible();
   }
   await createAccount(page, 'Workspace owner');
+  await page.setViewportSize({ width: 390, height: 575 });
   const newProject = page.getByRole('button', { name: 'New project' });
   await newProject.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByLabel('Project name')).toBeFocused();
+  await expect(page.locator('html')).toHaveCSS('overflow-y', 'hidden');
   await page.keyboard.press('Escape');
   await expect(newProject).toBeFocused();
+  await expect(page.locator('html')).not.toHaveCSS('overflow-y', 'hidden');
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.keyboard.press('Enter');
   await page.getByLabel('Project name').fill('my-website');
   await page.getByRole('button', { name: 'Create project' }).click();
   await expect(page.getByRole('heading', { name: 'my-website' })).toBeVisible();
   const projectURL = page.url();
+  const stale = await page.context().newPage();
+  await stale.goto(projectURL);
+  await stale
+    .getByRole('button', { name: 'Delete project', exact: true })
+    .click();
 
   await page.getByRole('button', { name: 'Add service', exact: true }).click();
   await page.getByLabel('Service name').fill('backend');
@@ -74,6 +83,17 @@ test('workspace projects are durable and private', async ({
   await expect(
     page.getByRole('button', { name: 'Remove backend' }),
   ).toBeVisible();
+  const confirm = stale.getByRole('button', {
+    name: 'Confirm project deletion',
+  });
+  await confirm.click();
+  await expect(stale.getByRole('alert')).toContainText('This project changed');
+  await expect(confirm).toBeDisabled();
+  await stale.keyboard.press('Escape');
+  await expect(
+    stale.getByRole('button', { name: 'Remove backend' }),
+  ).toBeVisible();
+  await stale.close();
   await page.reload();
   await expect(
     page.getByRole('button', { name: 'Remove backend' }),
@@ -380,6 +400,13 @@ createRoot(document.getElementById('root')).render(React.createElement(App));`,
   await page.getByRole('button', { name: 'Deploy site' }).click();
   await expect(page.getByLabel('Site ZIP archive')).toBeFocused();
   await page.getByLabel('Site ZIP archive').setInputFiles({
+    name: 'oversize.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.alloc(8 * 1024 * 1024 + 1),
+  });
+  await expect(page.getByRole('alert')).toContainText('8 MiB');
+  await expect(page.getByLabel('Site ZIP archive')).toHaveValue('');
+  await page.getByLabel('Site ZIP archive').setInputFiles({
     name: 'website.zip',
     mimeType: 'application/zip',
     buffer: Buffer.from(zipSync(files)),
@@ -439,6 +466,11 @@ createRoot(document.getElementById('root')).render(React.createElement(App));`,
     ),
   ).toBe(405);
 
+  const stale = await page.context().newPage();
+  await stale.goto(page.url());
+  await stale
+    .getByRole('button', { name: 'Unpublish site', exact: true })
+    .click();
   await page.getByRole('button', { name: 'Deploy update' }).click();
   await page.getByLabel('Site ZIP archive').setInputFiles({
     name: 'invalid.zip',
@@ -471,6 +503,17 @@ createRoot(document.getElementById('root')).render(React.createElement(App));`,
   await expect(
     site.getByRole('heading', { name: 'Update deployed' }),
   ).toBeVisible();
+
+  const confirm = stale.getByRole('button', { name: 'Confirm unpublish' });
+  await confirm.click();
+  await expect(stale.getByRole('alert')).toContainText('This site changed');
+  await expect(confirm).toBeDisabled();
+  await stale.keyboard.press('Escape');
+  await stale
+    .getByRole('button', { name: 'Unpublish site', exact: true })
+    .click();
+  await expect(confirm).toBeEnabled();
+  await stale.close();
 
   const visitor = await browser.newContext();
   try {
@@ -522,6 +565,21 @@ test('support tickets persist and stay private to the customer and admin', async
   await page
     .getByLabel('Message')
     .fill('The site stopped responding after publish.');
+  await page.route(
+    '**/dashboard/tickets',
+    (route) =>
+      route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '25' },
+        json: {},
+      }),
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: 'Create ticket' }).click();
+  await expect(page.getByRole('alert')).toContainText('25 seconds');
+  await expect(page.getByLabel('Message')).toHaveValue(
+    'The site stopped responding after publish.',
+  );
   await page.getByRole('button', { name: 'Create ticket' }).click();
   await expect(page.getByRole('heading', { name: subject })).toBeVisible();
   await expect(page.getByText('Open', { exact: true })).toBeVisible();
@@ -626,11 +684,24 @@ test('restored navigation opens role-specific pages without preview controls', a
     ] as const) {
       const navigation = tab.getByRole('navigation', { name: 'Workspace' });
       await expect(navigation.getByRole('link')).toHaveCount(pages.length);
+      const group = navigation.getByRole('button', {
+        name: tab === admin ? 'Operate' : 'Build',
+        exact: true,
+      });
+      const overview = navigation.getByRole('link', { name: 'Overview' });
+      await group.focus();
+      await tab.keyboard.press('Enter');
+      await expect(group).toHaveAttribute('aria-expanded', 'false');
+      await expect(overview).toHaveCount(0);
       const toggle = tab.getByRole('button', { name: 'Toggle sidebar' });
       await toggle.click();
-      await expect(
-        navigation.getByRole('link', { name: 'Overview' }),
-      ).toBeVisible();
+      await expect(navigation.getByRole('link')).toHaveCount(pages.length);
+      await tab.reload();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await overview.focus();
+      await tab.keyboard.press('Tab');
+      await tab.keyboard.press('Shift+Tab');
+      await expect(overview.getByText('Overview')).toBeVisible();
       await toggle.click();
       for (const [name, path, heading = name] of pages) {
         const link = navigation.getByRole('link', { name, exact: true });
@@ -672,6 +743,12 @@ test('restored navigation opens role-specific pages without preview controls', a
       await menu.focus();
       await tab.keyboard.press('Enter');
       const drawer = tab.getByRole('dialog', { name: 'Menu' });
+      await expect(drawer).toBeVisible();
+      await tab.setViewportSize({ width: 901, height: 900 });
+      await expect(drawer).toHaveCount(0);
+      await tab.setViewportSize({ width: 390, height: 844 });
+      await menu.focus();
+      await tab.keyboard.press('Enter');
       const destination = tab === admin ? 'Customers' : 'Storage';
       const link = drawer.getByRole('link', { name: destination, exact: true });
       await link.focus();
@@ -699,22 +776,638 @@ test('restored navigation opens role-specific pages without preview controls', a
   }
 });
 
-test('landing links and theme work on a narrow screen', async ({ page }) => {
+test('landing menus work with keyboard and touch without replacing the chosen theme', async ({
+  page,
+}) => {
   test.skip(!baseURL, 'Set STEALTH_TEST_URL to an isolated loopback instance');
   expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
-  await page.setViewportSize({ width: 390, height: 844 });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(
-    page.getByRole('link', { name: 'Create account' }),
-  ).toHaveAttribute('href', '/sign-up');
-  const status = page.getByRole('link', { name: 'System status' });
-  await status.focus();
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const platform = nav.getByRole('button', { name: 'Platform' });
+  if (!(await platform.count())) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(
+      page.getByRole('link', { name: 'Create account' }),
+    ).toHaveAttribute('href', '/sign-up');
+    await page.getByRole('link', { name: 'System status' }).press('Enter');
+    await expect(
+      page.getByRole('heading', { name: 'System status' }),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+    return;
+  }
+  await platform.focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/status$/);
+  const menu = page.getByRole('menu', { name: 'Platform' });
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem').nth(1)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(platform).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const toggle = page.getByRole('button', { name: 'Open menu' });
+  await toggle.click();
+  const drawer = page.locator('[data-mobile-panel]');
+  for (const title of ['Agents', 'Resources', 'Platform']) {
+    const button = drawer.getByRole('button', { name: title });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await expect(
+      drawer.locator('div:not([hidden]) > div > a:visible').first(),
+    ).toBeVisible();
+  }
+  await drawer.getByRole('link', { name: 'App resources' }).click();
+  await expect(page).toHaveURL(/#deploy$/);
+  await expect(drawer).toBeHidden();
+  await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
+  await toggle.click();
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await toggle.click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator('html')).not.toHaveCSS('overflow', 'hidden');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('link', { name: 'Estimate compute costs' }).click();
+  await expect(page.locator('#compute-pricing')).toBeInViewport();
+  await page.getByRole('tab', { name: 'Flex compute' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Pro compute' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.locator('[data-hero-tab="2"]').click();
   await expect(
-    page.getByRole('heading', { name: 'System status' }),
+    page.locator('[data-hero-tab="2"] [data-hero-progress]'),
   ).toBeVisible();
+  const faq = page.locator('[data-faq-button]').first();
+  await faq.click();
+  await expect(faq).toHaveAttribute('aria-expanded', 'true');
+  await expect(
+    page.locator('footer').getByRole('link', { name: 'Status' }),
+  ).toHaveAttribute('href', '/status');
+  expect(errors).toEqual([]);
+});
+
+test('keyboard page search, cost estimates and local service activity', async ({
+  page,
+}) => {
+  test.skip(!baseURL, 'Set STEALTH_TEST_URL to an isolated loopback instance');
+  expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await createAccount(page, 'Project designer');
+  const search = page.getByRole('button', { name: 'Search pages' });
+  await search.focus();
+  await page.keyboard.press('Control+k');
+  const input = page.getByLabel('Find a page');
+  await expect(input).toBeFocused();
+  await expect(
+    page.getByRole('dialog').getByRole('link', { name: 'Customers' }),
+  ).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Enter');
+  await input.fill('billing');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Estimate only', { exact: true })).toBeVisible();
+  await page.getByRole('slider').focus();
+  await page.keyboard.press('End');
+  await expect(page.locator('output')).toContainText('$6.00');
+  await page.getByRole('button', { name: 'Pro', exact: true }).click();
+  await page.getByRole('combobox').selectOption('2');
+  await expect(page.locator('output')).toContainText('$128.00');
+  await page.goto('/dashboard/monitoring');
+  await expect(
+    page.getByRole('heading', { name: 'Backend traffic' }),
+  ).toBeVisible();
+  const preview = page.getByText('Browser preview · Simulated services');
+  await preview.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Load sample services' }).click();
+  await page.reload();
+  await preview.click();
+  await page
+    .getByRole('button', { name: /^Inspect / })
+    .first()
+    .click();
+  await page.getByRole('button', { name: 'Service activity' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Show all services' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Show all services' }).click();
+  await page.reload();
+  await preview.click();
+  await expect(
+    page.getByText('Loaded simulated service examples'),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('storage keeps row actions separate from bulk selection and failed bucket writes', async ({
+  page,
+}) => {
+  test.skip(!baseURL, 'Set STEALTH_TEST_URL to an isolated loopback instance');
+  expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
+  await createAccount(page, 'Storage customer');
+  await page.goto('/dashboard/storage');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  async function createBucket(name: string) {
+    await button('New bucket').click();
+    await page.getByLabel('Bucket name').fill(name);
+    await button('Create').click();
+  }
+  await createBucket('archive');
+  await page.getByLabel('Upload files').setInputFiles(
+    ['keep.txt', 'discard.txt'].map((name) => ({
+      name,
+      mimeType: 'text/plain',
+      buffer: Buffer.from(name),
+    })),
+  );
+  const keep = page.getByLabel('Select keep.txt');
+  await keep.check();
+  await button('Delete discard.txt').click();
+  await expect(page.getByRole('dialog')).toContainText('discard.txt');
+  await button('Confirm deletion').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(keep).toBeVisible();
+  await expect(button('discard.txt')).toHaveCount(0);
+  await keep.check();
+  await page.getByLabel('Search current folder').fill('none');
+  await expect(button('Delete selected')).toHaveCount(0);
+  await page.getByLabel('Search current folder').clear();
+  await expect(keep).not.toBeChecked();
+  await page.reload();
+  await expect(keep).toBeVisible();
+
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.getByRole('button', { name: 'New folder' }).click();
+  await other.getByLabel('Folder name').fill('reports');
+  await other.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(
+    other.getByRole('button', { name: 'reports', exact: true }),
+  ).toBeVisible();
+  await other.close();
+  await createBucket('conflicting');
+  await expect(page.getByRole('alert')).toContainText('Another tab');
+  await expect(keep).toBeVisible();
+  await page.reload();
+  await expect(button('reports')).toBeVisible();
+  await keep.check();
+  await button('Delete selected').click();
+  await button('Confirm deletion').click();
+  await expect(keep).toHaveCount(0);
+  await expect(button('reports')).toBeVisible();
+});
+
+test('database preview runs a query and restores a local backup after a row is deleted', async ({
+  page,
+}) => {
+  test.skip(!baseURL, 'Set STEALTH_TEST_URL to an isolated loopback instance');
+  expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
+  await createAccount(page, 'Database customer');
+  await page.goto('/dashboard/databases');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await button('Browser preview').click();
+  await button('New database').click();
+  await page.getByLabel('Database name').fill('empty_store');
+  await button('Create database').click();
+  await expect(
+    page.getByRole('heading', { name: 'empty_store' }),
+  ).toBeVisible();
+  const emptyURL = page.url();
+  await button('All databases').click();
+  await button('New database').click();
+  await page.getByLabel('Database name').fill('storefront');
+  await page
+    .getByLabel('Initial data')
+    .selectOption({ label: 'Sample products' });
+  await button('Create database').click();
+  await expect(page.getByRole('cell', { name: 'Notebook' })).toBeVisible();
+  await button('SQL editor').click();
+  const editor = page.getByLabel('SQL query');
+  await editor.fill('SELECT name FROM products WHERE stock = 0;');
+  await editor.press('Control+Enter');
+  await expect(page.getByRole('cell', { name: 'Pencil' })).toBeVisible();
+  await button('Backups').click();
+  await button('Create backup').click();
+  await expect(button('Restore')).toBeVisible();
+  await button('Tables').click();
+  await button('Delete row 1').click();
+  await button('Confirm delete row').click();
+  await expect(page.getByRole('cell', { name: 'Notebook' })).toHaveCount(0);
+  await button('Backups').click();
+  await button('Restore').click();
+  await page.getByLabel('Type storefront to confirm').fill('storefront');
+  await button('Confirm restore backup').click();
+  await expect(page.getByText('Backup restored.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('cell', { name: 'Notebook' })).toBeVisible();
+
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  await button('Edit row 1').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.goto(emptyURL);
+  await expect(
+    page.getByRole('heading', { name: 'empty_store' }),
+  ).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('password change keeps this session and signs out a second browser', async ({
+  page,
+  browser,
+}) => {
+  test.skip(!baseURL, 'Set STEALTH_TEST_URL to an isolated loopback instance');
+  expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
+  const other = await browser.newPage({ baseURL });
+  try {
+    const email = randomUUID() + '@example.test';
+    const current = randomUUID();
+    const next = randomUUID();
+    await page.goto('/sign-up');
+    await page.getByLabel('Full name').fill('Password change');
+    await page.getByLabel('Email').fill(email);
+    for (const name of ['password', 'password_confirmation'])
+      await page.locator('[name="' + name + '"]').fill(current);
+    await page.locator('button[type=submit]').click();
+    await expect(page).toHaveURL(new URL('/dashboard', baseURL!).href);
+    await other.goto('/login');
+    await other.getByLabel('Email').fill(email);
+    await other.locator('[name=password]').fill(current);
+    await other.locator('button[type=submit]').click();
+    await expect(other).toHaveURL(new URL('/dashboard', baseURL!).href);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/dashboard/settings');
+    await page.getByRole('button', { name: 'Change password' }).press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Change password' });
+    await expect(dialog.getByLabel('Current password')).toBeFocused();
+    await dialog.getByLabel('Current password').fill(current);
+    await dialog.getByLabel('New password', { exact: true }).fill(next);
+    await dialog.getByLabel('Confirm new password').fill(next);
+    await dialog.getByRole('button', { name: 'Save password' }).press('Enter');
+    await expect(
+      page.getByText('Password changed. Other devices have been signed out.'),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByRole('button', { name: 'Change password' }),
+    ).toBeVisible();
+    await other.reload();
+    await expect(other).toHaveURL(new URL('/login', baseURL!).href);
+  } finally {
+    await other.close();
+  }
+});
+
+test('private files follow the account across browsers and stay out of the preview', async ({
+  page,
+  browser,
+}) => {
+  test.skip(!baseURL, 'Set STEALTH_TEST_URL to an isolated loopback instance');
+  expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
+  const second = await browser.newPage({ baseURL });
+  try {
+    const email = randomUUID() + '@example.test',
+      password = randomUUID();
+    await page.goto('/sign-up');
+    await page.getByLabel('Full name').fill('Storage owner');
+    await page.getByLabel('Email').fill(email);
+    for (const name of ['password', 'password_confirmation'])
+      await page.locator('[name="' + name + '"]').fill(password);
+    await page.locator('button[type=submit]').click();
+    await expect(page).toHaveURL(new URL('/dashboard', baseURL!).href);
+    await page.goto('/dashboard/storage');
+    await page.getByRole('button', { name: 'New bucket' }).press('Enter');
+    await page.getByLabel('Bucket name').fill('private-documents');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await page.getByLabel('Upload files').setInputFiles({
+      name: 'report.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Private test document'),
+    });
+    await expect(page.getByLabel('Select report.txt')).toBeVisible();
+    await page.getByRole('button', { name: 'Browser preview' }).press('Enter');
+    await expect(page.getByText('Create a private bucket')).toBeVisible();
+    await expect(page.getByLabel('Select report.txt')).toHaveCount(0);
+    await second.goto('/login');
+    await second.getByLabel('Email').fill(email);
+    await second.locator('[name=password]').fill(password);
+    await second.locator('button[type=submit]').click();
+    await expect(second).toHaveURL(new URL('/dashboard', baseURL!).href);
+    await second.goto('/dashboard/storage');
+    await second
+      .getByRole('button', { name: 'report.txt', exact: true })
+      .click();
+    await expect(second.getByRole('dialog')).toContainText(
+      'Private test document',
+    );
+    const file = second.waitForEvent('download');
+    await second.getByRole('button', { name: 'Download file' }).click();
+    const download = await file;
+    expect(download.suggestedFilename()).toBe('report.txt');
+    expect(await download.failure()).toBeNull();
+    await second.keyboard.press('Escape');
+    await second.getByRole('button', { name: 'Delete bucket' }).click();
+    await second.getByRole('button', { name: 'Confirm deletion' }).click();
+    await expect(second.getByText('Create a private bucket')).toBeVisible();
+    await page.getByRole('button', { name: 'Private storage' }).click();
+    await expect(page.getByText('Create a private bucket')).toBeVisible();
+  } finally {
+    await second.close();
+  }
+});
+
+test('private MySQL persists tables, queries and restores data independently of preview', async ({
+  page,
+}) => {
+  test.skip(
+    !baseURL || !process.env.STEALTH_TEST_MYSQL_DIR,
+    'Use an isolated loopback app with its own MySQL server',
+  );
+  expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
+  await createAccount(page, 'MySQL owner');
+  await page.goto('/dashboard/databases');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const dialog = page.getByRole('dialog');
+  await expect(button('Private MySQL')).toHaveAttribute('aria-pressed', 'true');
+  await button('New database').press('Enter');
+  await page.getByLabel('Database name').fill('shop');
+  await button('Create database').click();
+  await button('New table').click();
+  await dialog.getByLabel('Table name').fill('products');
+  await dialog.getByLabel('Column 1').fill('title');
+  await button('Create table').click();
+  await button('Import CSV').click();
+  await page.getByLabel('CSV file').setInputFiles({
+    name: 'products.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('title\nNotebook\nPencil'),
+  });
+  await dialog.getByRole('button', { name: 'Import CSV' }).click();
+  await expect(page.getByRole('cell', { name: 'Notebook' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('cell', { name: 'Pencil' })).toBeVisible();
+  await button('SQL editor').press('Enter');
+  const editor = page.getByLabel('SQL query');
+  await editor.fill('SELECT VERSION() AS engine;');
+  await editor.press('Control+Enter');
+  await expect(page.getByRole('cell', { name: /^8\.4\./ })).toBeVisible();
+  await editor.fill('SELECT title FROM products WHERE id = 2;');
+  await editor.press('Control+Enter');
+  await expect(page.getByRole('cell', { name: 'Pencil' })).toBeVisible();
+  await editor.fill('DELETE FROM products');
+  await editor.press('Control+Enter');
+  await expect(page.getByRole('alert')).toContainText('Use SELECT');
+  await button('Backups').click();
+  await button('Create backup').click();
+  await expect(button('Restore')).toBeVisible();
+  await button('Tables').click();
+  await button('Delete row 1').click();
+  await button('Confirm delete row').click();
+  await expect(page.getByRole('cell', { name: 'Notebook' })).toHaveCount(0);
+  await button('Backups').click();
+  await button('Restore').click();
+  await page.getByLabel('Type shop to confirm').fill('shop');
+  await button('Confirm restore backup').click();
+  await expect(page.getByText('Backup restored.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('cell', { name: 'Notebook' })).toBeVisible();
+  await button('Browser preview').press('Enter');
+  await expect(page.getByText('Create a MySQL preview')).toBeVisible();
+  await button('Private MySQL').press('Enter');
+  await page.getByRole('button', { name: /shop.*Shared/ }).click();
+  await expect(page.getByRole('cell', { name: 'Notebook' })).toBeVisible();
+  await button('Delete database').click();
+  await page.getByLabel('Type shop to confirm').fill('shop');
+  await button('Confirm delete database').click();
+  await expect(
+    page.getByText('Create your first MySQL database'),
+  ).toBeVisible();
+});
+
+test('domain ownership checks stay separate from active routing', async ({
+  page,
+}) => {
+  test.skip(!baseURL, 'Use a local instance');
+  expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
+  await createAccount(page, 'Domain owner');
+  await page.goto('/dashboard/domains');
+  await page.getByRole('button', { name: 'Add hostname' }).press('Enter');
+  await page.getByLabel('Hostname', { exact: true }).fill('app.example.org');
+  await page
+    .getByRole('button', { name: 'Create TXT record instructions' })
+    .click();
+  await expect(page.getByLabel('TXT name', { exact: true })).toHaveValue(
+    '_stealth.app.example.org',
+  );
+  await expect(page.getByLabel('TXT value', { exact: true })).toHaveValue(
+    /^stealth-verification=/,
+  );
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Copy TXT name' }).click();
+  await expect(page.getByText('Copied', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    '_stealth.app.example.org',
+  );
+  await page.reload();
+  await expect(page.getByText('Awaiting verification')).toBeVisible();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove check' }).click();
+  await expect(page.getByLabel('TXT value', { exact: true })).toHaveCount(0);
+});
+
+test('public GitHub branch deploys to the isolated site reader', async ({
+  page,
+}) => {
+  test.skip(
+    !baseURL || !process.env.STEALTH_TEST_PUBLIC_GITHUB,
+    'Requires external public GitHub access and loopback hosting',
+  );
+  expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
+  await createAccount(page, 'Repository owner');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await button('New project').click();
+  await page.getByLabel('Project name').fill('github-site');
+  await button('Create project').click();
+  await button('Deploy site').click();
+  await page.getByLabel('Deployment source').selectOption('github');
+  await page
+    .getByLabel('Public repository')
+    .fill('mdn/beginner-html-site-styled');
+  await button('Publish deployment').click();
+  await expect(page.getByText('Deployment published.')).toBeVisible({
+    timeout: 30000,
+  });
+  const url = await page
+    .getByRole('link', { name: 'Open site' })
+    .getAttribute('href');
+  expect(new URL(url!).hostname.endsWith('.localhost')).toBeTruthy();
+  const tab = await page.context().newPage();
+  expect((await tab.goto(url!))?.status()).toBe(200);
+  await expect(tab.locator('h1')).toBeVisible();
+  await tab.close();
+  await button('Unpublish site').click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Confirm unpublish' })
+    .click();
+  await expect(page.getByText('Site unpublished.')).toBeVisible();
+});
+
+test('project views, profile edits, activity downloads and platform checks', async ({
+  page,
+}) => {
+  test.skip(!baseURL, 'Use a local instance');
+  expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await createAccount(page, 'Design lead');
+  await button('New project').click();
+  await page.getByLabel('Project name').fill('product-design');
+  await button('Create project').click();
+  await expect(
+    page.getByRole('heading', { name: 'product-design' }),
+  ).toBeVisible();
+  await page.goto('/dashboard');
+  await button('List view').click();
+  await page.reload();
+  await expect(page.getByRole('table', { name: 'Projects' })).toBeVisible();
+  await button('Grid view').click();
+  await page.getByLabel('Sort projects').selectOption('name');
+  await expect(page).toHaveURL(/sort=name/);
+  await page.getByLabel('Filter projects').selectOption('published');
+  await expect(page.getByText('No matching projects')).toBeVisible();
+  await button('Clear filters').click();
+  await expect(
+    page.getByRole('heading', { name: 'product-design' }),
+  ).toBeVisible();
+  const search = page.getByLabel('Search by name or ID');
+  await search.fill('unknown');
+  await expect(page.getByText('No matching projects')).toBeVisible();
+  await search.fill('DESIGN');
+  await expect(
+    page.getByRole('heading', { name: 'product-design' }),
+  ).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const find = page.getByLabel('Find a page');
+  await find.fill('settings');
+  await find.press('ArrowDown');
+  await expect(
+    page.getByRole('dialog').getByRole('link', { name: 'Settings' }),
+  ).toBeFocused();
+  await page.keyboard.press('Enter');
+  await button('Edit name').click();
+  await page.getByLabel('Display name').fill('Mira Anderson');
+  await button('Save name').click();
+  await expect(page.getByText('Display name updated.')).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole('heading', { name: 'Mira Anderson' }),
+  ).toBeVisible();
+  await page.goto('/dashboard/activity-logs');
+  await page.getByLabel('Find an event or project').fill('missing');
+  await expect(button('Export CSV')).toBeDisabled();
+  await page.getByLabel('Find an event or project').fill('product-design');
+  const download = page.waitForEvent('download');
+  await button('Export CSV').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('workspace-activity.csv');
+  expect((await (await file.createReadStream()).toArray()).join('')).toContain(
+    'product-design',
+  );
+  await page.goto('/dashboard/monitoring');
+  await expect(page.getByText(/1 of 1 checks passed/)).toBeVisible();
+  await button('Pause').click();
+  await page.route('**/up', (route) => route.fulfill({ status: 503 }));
+  await button('Resume').click();
+  await expect(page.getByText(/1 of 2 checks passed/)).toBeVisible();
+});
+
+test('a project claims, publishes, changes and retires a named subdomain', async ({
+  page,
+}) => {
+  test.skip(!baseURL, 'Use a local instance with a site reader');
+  expect(new URL(baseURL!).hostname).toBe('127.0.0.1');
+  await createAccount(page, 'Subdomain owner');
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  const label = 'studio-' + randomUUID().slice(0, 8);
+  await button('New project').click();
+  await page.getByLabel('Project name').fill(label);
+  await button('Create project').click();
+
+  const address = page.getByRole('region', { name: 'Project address' });
+  const choose = button('Choose subdomain');
+  await choose.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Subdomain', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('Subdomain', { exact: true })).toHaveValue(
+    label,
+  );
+  await button('Save address').click();
+  await expect(address).toContainText(
+    'Publish the static site to activate this address',
+  );
+
+  await button('Deploy site').click();
+  await page.getByLabel('Site ZIP archive').setInputFiles({
+    name: 'studio.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from(
+      zipSync({ 'index.html': strToU8('<h1>Named subdomain proof</h1>') }),
+    ),
+  });
+  await button('Publish deployment').click();
+  await expect(page.getByText('Deployment published.')).toBeVisible();
+  const link = address.getByRole('link');
+  const first = (await link.getAttribute('href'))!;
+  expect(new URL(first).hostname).toBe(label + '.localhost');
+  const canonical = (await page
+    .getByRole('link', { name: 'Open site', exact: true })
+    .getAttribute('href'))!;
+  for (const url of [first, canonical]) {
+    const res = await page.request.get(url);
+    expect(res.status()).toBe(200);
+    expect(await res.text()).toContain('Named subdomain proof');
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+    }
+  }
+  await button('Edit address').click();
+  await page.getByLabel('Subdomain', { exact: true }).fill(label + '-new');
+  await button('Save address').click();
+  await expect(link).toContainText(label + '-new.localhost');
+  expect((await page.request.get(first)).status()).toBe(404);
+  const second = (await link.getAttribute('href'))!;
+  expect((await page.request.get(second)).status()).toBe(200);
+  await button('Remove address').click();
+  await button('Retire address').click();
+  await expect(choose).toBeVisible();
+  expect((await page.request.get(second)).status()).toBe(404);
+  expect((await page.request.get(canonical)).status()).toBe(200);
 });

@@ -41,6 +41,10 @@ type Server struct {
 	mu          sync.RWMutex
 	apps        map[string]application
 	traffic     map[string]traffic
+	operation   string
+	inventoryMu sync.Mutex
+	inventoryAt time.Time
+	runningIDs  map[string]bool
 	publicSlots chan struct{}
 	lock        *os.File
 }
@@ -183,6 +187,10 @@ func (s *Server) get(key string) application {
 }
 
 func (s *Server) save(key string, app application) error {
+	// A cached container list from before cutover would mark the new release as stopped.
+	s.inventoryMu.Lock()
+	defer s.inventoryMu.Unlock()
+	s.inventoryAt = time.Time{}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Rename is the cutover point for both persisted state and subsequent HTTP requests.

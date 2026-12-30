@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -29,6 +30,7 @@ type traffic struct {
 
 func (s *Server) Management() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /overview", s.overview)
 	mux.HandleFunc("GET /applications/{key}", s.show)
 	mux.HandleFunc("PUT /applications/{key}", s.deploy)
 	mux.HandleFunc("POST /applications/{key}/rollback", s.rollback)
@@ -65,7 +67,7 @@ func (s *Server) show(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(status)
 }
 
-func (s *Server) mutation(w http.ResponseWriter, r *http.Request, run func(context.Context, string, application)) {
+func (s *Server) mutation(w http.ResponseWriter, r *http.Request, operation string, run func(context.Context, string, application)) {
 	key := r.PathValue("key")
 	if !applicationKey.MatchString(key) {
 		http.NotFound(w, r)
@@ -84,11 +86,19 @@ func (s *Server) mutation(w http.ResponseWriter, r *http.Request, run func(conte
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 23*time.Second)
 	defer cancel()
+	s.mu.Lock()
+	s.operation = operation
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.operation = ""
+		s.mu.Unlock()
+	}()
 	run(ctx, key, app)
 }
 
 func (s *Server) deploy(w http.ResponseWriter, r *http.Request) {
-	s.mutation(w, r, func(ctx context.Context, key string, app application) {
+	s.mutation(w, r, "Deploy", func(ctx context.Context, key string, app application) {
 		if app == (application{}) && len(s.apps) >= maxApplications {
 			http.Error(w, "The runner has reached its application limit.", http.StatusServiceUnavailable)
 			return
@@ -98,7 +108,7 @@ func (s *Server) deploy(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Choose a ZIP archive up to 256 KiB.", http.StatusBadRequest)
 			return
 		}
-		code, err := source(data)
+		code, err := ReadSource(bytes.NewReader(data), int64(len(data)))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			return
@@ -152,7 +162,7 @@ func (s *Server) failed(w http.ResponseWriter, key string, app application, mess
 }
 
 func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
-	s.mutation(w, r, func(ctx context.Context, key string, app application) {
+	s.mutation(w, r, "Rollback", func(ctx context.Context, key string, app application) {
 		if app.Previous.ID == "" {
 			http.Error(w, "There is no previous release.", http.StatusConflict)
 			return
@@ -178,7 +188,7 @@ func (s *Server) rollback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) destroy(w http.ResponseWriter, r *http.Request) {
-	s.mutation(w, r, func(_ context.Context, key string, _ application) {
+	s.mutation(w, r, "Delete", func(_ context.Context, key string, _ application) {
 		if s.cleanup(key) != nil || s.save(key, application{}) != nil {
 			http.Error(w, "Could not remove the application. Try again.", http.StatusServiceUnavailable)
 			return

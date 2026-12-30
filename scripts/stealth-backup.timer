@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily Stealth backup at 02:15 Jakarta time
+
+[Timer]
+OnCalendar=*-*-* 19:15:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,5 +1,7 @@
+import { Connection } from './Connection';
+import { ResourceStart } from '../WorkspaceTools';
 import { useEffect, useState } from 'react';
-import { ChevronRight, Database, Plus } from 'lucide-react';
+import { ChevronRight, Database, Plus, RefreshCw } from 'lucide-react';
 import {
   commit,
   download,
@@ -20,6 +22,7 @@ import { Tables, type Action } from './Tables';
 import Query from './Query';
 import { Editor } from './Editor';
 import './mysql.css';
+import { readDatabases, saveDatabases, select } from './managed';
 import { Server } from './Server';
 import { LiveTools } from './LiveTools';
 import { useActivity } from '../observe/journal';
@@ -33,16 +36,60 @@ type Props = {
   unlink: (id: string) => void;
 };
 const tabs = ['Tables', 'SQL editor', 'Backups', 'Connection'] as const;
-export default function Databases({
+export default function Databases(props: Props) {
+  const [source, change] = useState<'server' | 'browser'>();
+  useEffect(() => {
+    function sync() {
+      change(location.hash.startsWith('#mysql/') ? 'browser' : 'server');
+    }
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  if (props.localOnly && !source)
+    return (
+      <main className="my">
+        <h1>Databases</h1>
+        <p role="status">Opening databases…</p>
+      </main>
+    );
+  const managed = !!props.localOnly && source === 'server';
+  return (
+    <Explorer
+      key={String(managed)}
+      {...props}
+      managed={managed}
+      switchSource={() => {
+        history.replaceState(
+          history.state,
+          '',
+          managed ? '#mysql/personal/' : '#private-mysql/personal/',
+        );
+        change(managed ? 'browser' : 'server');
+      }}
+    />
+  );
+}
+
+function Explorer({
+  managed,
+  switchSource,
   scope,
   workspace,
   localOnly = false,
   origin,
   link,
   unlink,
-}: Props) {
-  const base = '#mysql/' + workspace + '/';
-  const record = useActivity();
+}: Props & { managed: boolean; switchSource: () => void }) {
+  const base = (managed ? '#private-mysql/' : '#mysql/') + workspace + '/';
+  const journal = useActivity();
+  const record: typeof journal = (entries) => {
+    if (!managed) journal(entries);
+  };
+  const persist = managed
+    ? (_scope: string, current: Catalog, databases: Instance[]) =>
+        saveDatabases(current, databases)
+    : commit;
   const [catalog, setCatalog] = useState<Catalog>();
   const [id, setId] = useState('');
   const [tableName, choose] = useState('');
@@ -55,10 +102,13 @@ export default function Databases({
   const [busy, setBusy] = useState(false);
   const [queries, setQueries] = useState<Record<string, string[]>>({});
   const list = catalog?.databases ?? [];
-  const visibleTabs = localOnly ? tabs.slice(0, 3) : tabs;
+  const visibleTabs = localOnly && !managed ? tabs.slice(0, 3) : tabs;
   const db = list.find((d) => d.id === id);
   const table = db?.tables.find((t) => t.name === tableName) ?? db?.tables[0];
   function browse(next = '') {
+    setAction(undefined);
+    setRow(undefined);
+    setSnapshot(0);
     setId(next);
     choose('');
     setTab('Tables');
@@ -68,7 +118,7 @@ export default function Databases({
   }
   useEffect(() => {
     let active = true;
-    load(scope)
+    (managed ? readDatabases() : load(scope))
       .then((data) => {
         if (!active) return;
         setCatalog(data);
@@ -79,10 +129,14 @@ export default function Databases({
             : '');
         browse(data.databases.find((d) => d.id === target)?.id);
       })
-      .catch(() => {
+      .catch((e: unknown) => {
         if (active)
           setError(
-            'Cannot open local databases. Allow browser storage and reload.',
+            managed
+              ? e instanceof Error
+                ? e.message
+                : 'Cannot open MySQL.'
+              : 'Cannot open local databases. Allow browser storage and reload.',
           );
       });
     return () => {
@@ -121,7 +175,7 @@ export default function Databases({
   }
   async function replace(next: Instance, message: string) {
     setCatalog(
-      await commit(
+      await persist(
         scope,
         catalog!,
         list.map((d) => (d === db ? next : d)),
@@ -145,11 +199,14 @@ export default function Databases({
         const next: Instance = {
           id: crypto.randomUUID(),
           name,
-          mode: value('mode'),
-          tables: value('initial') === 'Sample products' ? [sample()] : [],
+          mode: managed ? 'Shared' : value('mode'),
+          tables:
+            !managed && value('initial') === 'Sample products'
+              ? [sample()]
+              : [],
           backups: [],
         };
-        setCatalog(await commit(scope, catalog!, [...list, next]));
+        setCatalog(await persist(scope, catalog!, [...list, next]));
         record([
           {
             category: 'Databases',
@@ -169,7 +226,7 @@ export default function Databases({
         throw Error('The name does not match.');
       if (action === 'Delete database') {
         setCatalog(
-          await commit(
+          await persist(
             scope,
             catalog!,
             list.filter((d) => d !== db),
@@ -242,6 +299,10 @@ export default function Databases({
       );
     });
   }
+  const bytes =
+    managed && !db && list.length
+      ? new TextEncoder().encode(JSON.stringify(list)).length
+      : 0;
   const example = db
     ? 'mysql --host=127.0.0.1 --port=3306 --user=YOUR_USER --password ' +
       db.name
@@ -263,6 +324,15 @@ export default function Databases({
             >
               Export MySQL
             </button>
+            {localOnly && (
+              <button
+                type="button"
+                className="sd-danger"
+                onClick={() => show('Delete database')}
+              >
+                Delete database
+              </button>
+            )}
           </>
         ) : (
           <>
@@ -279,26 +349,101 @@ export default function Databases({
         )}
       </div>
       <div className="sd-source-line">
-        <span className="sd-tag">Browser preview</span>
+        {localOnly ? (
+          <div className="my-source" role="group" aria-label="Database source">
+            <button
+              disabled={busy}
+              aria-pressed={managed}
+              onClick={() => {
+                if (!managed) switchSource();
+              }}
+            >
+              Private MySQL
+            </button>
+            <button
+              disabled={busy}
+              aria-pressed={!managed}
+              onClick={() => {
+                if (managed) switchSource();
+              }}
+            >
+              Browser preview
+            </button>
+          </div>
+        ) : (
+          <span className="sd-tag">Browser preview</span>
+        )}
         <p>
-          {localOnly
-            ? 'Tables, read-only queries and snapshots stay in this browser. No hosted MySQL service or connection credentials are used.'
-            : db
-              ? 'Tables and SQL exports use the browser copy. Choose MySQL server in SQL editor or Backups for live data.'
-              : 'Browser databases and laptop MySQL servers are stored separately.'}
+          {managed
+            ? 'MySQL ' +
+              (catalog?.version ?? '') +
+              ' · Shared server · Private TLS tunnel available per database.'
+            : localOnly
+              ? 'Tables and snapshots stay in this browser. Use sample data only and keep credentials out of the preview.'
+              : db
+                ? 'Tables and SQL exports use the browser copy. Choose MySQL server in SQL editor or Backups for live data.'
+                : 'Browser databases and laptop MySQL servers are stored separately.'}
         </p>
+        {managed && (
+          <button
+            aria-label="Reload databases"
+            title="Reload databases"
+            className="sd-border wi-reload"
+            disabled={busy}
+            onClick={() => window.location.reload()}
+          >
+            <RefreshCw />
+          </button>
+        )}
       </div>
+      {managed && catalog && !db && (
+        <div className="wi-limits">
+          <div>
+            <span>Databases</span>
+            <strong>
+              {list.length} <small>of 2</small>
+            </strong>
+            <meter aria-label="Database count" value={list.length} max={2} />
+          </div>
+          <div>
+            <span>Catalog size</span>
+            <strong>
+              {bytes < 1024
+                ? bytes + ' B'
+                : bytes < 1048576
+                  ? (bytes / 1024).toFixed(1) + ' KiB'
+                  : (bytes / 1048576).toFixed(2) + ' MiB'}{' '}
+              <small>of 4 MiB</small>
+            </strong>
+            <meter aria-label="Catalog size" value={bytes} max={4194304} />
+          </div>
+          <div>
+            <span>Table and row limits</span>
+            <strong>12 tables · 5,000 rows</strong>
+            <small>Includes snapshots</small>
+          </div>
+        </div>
+      )}
       {!localOnly && !db && <Server workspace={workspace} />}
       {origin && !origin.id && (
         <p>Choose or create a database to link to {origin.label}.</p>
       )}
       {!action && error && <p role="alert">{error}</p>}
       {status && <p role="status">{status}</p>}
-      {!catalog && !error && <p role="status">Opening local databases…</p>}
+      {!catalog && !error && (
+        <p role="status">
+          {managed ? 'Connecting to MySQL…' : 'Opening local databases…'}
+        </p>
+      )}
       {catalog &&
         !db &&
         (list.length ? (
           <section className="my-list">
+            <div className="sd-panel-head">
+              <h2>
+                <Database /> {managed ? 'Private databases' : 'Local databases'}
+              </h2>
+            </div>
             {list.map((d) => (
               <button
                 key={d.id}
@@ -319,10 +464,19 @@ export default function Databases({
             ))}
           </section>
         ) : (
-          <section className="my-empty">
-            <Database />
-            <h2>No MySQL databases</h2>
-            <p>Start with an empty schema or try the sample products table.</p>
+          <section className="sd-panel">
+            <ResourceStart
+              icon={Database}
+              title={
+                managed
+                  ? 'Create your first MySQL database'
+                  : 'Create a MySQL preview'
+              }
+            >
+              {managed
+                ? 'Create a database, add a table, then enter rows or import a CSV file. Your data follows your account.'
+                : 'Start with an empty database or choose Sample products to explore tables and read-only queries.'}
+            </ResourceStart>
           </section>
         ))}
       {db && (
@@ -356,6 +510,9 @@ export default function Databases({
           {tab === 'SQL editor' &&
             (localOnly ? (
               <Query
+                execute={
+                  managed ? (sql) => select(catalog!, db.id, sql) : undefined
+                }
                 tables={db.tables}
                 table={table}
                 history={queries[id] ?? []}
@@ -391,7 +548,7 @@ export default function Databases({
             (localOnly ? (
               <section className="my-sub">
                 <div className="my-bar">
-                  <h2>Local snapshots</h2>
+                  <h2>{managed ? 'Private snapshots' : 'Local snapshots'}</h2>
                   <button
                     className="sd-primary"
                     disabled={busy || db.backups.length >= 5}
@@ -414,8 +571,9 @@ export default function Databases({
                   </button>
                 </div>
                 <p>
-                  Keep up to five snapshots here. Export MySQL for a separate
-                  copy.
+                  {managed
+                    ? 'Save up to five snapshots on the server within your workspace limits. A separate encrypted server backup runs daily.'
+                    : 'Keep up to five snapshots here. Export MySQL for a separate copy.'}
                 </p>
                 {!db.backups.length && <p>No backups yet.</p>}
                 {db.backups.map((b) => (
@@ -503,6 +661,14 @@ export default function Databases({
                 </section>
               </LiveTools>
             ))}
+          {tab === 'Connection' && managed && (
+            <Connection
+              key={db.id}
+              id={db.id}
+              name={db.name}
+              refresh={() => window.location.reload()}
+            />
+          )}
           {tab === 'Connection' && !localOnly && (
             <section className="my-sub">
               <Server workspace={workspace} db={db} />
@@ -541,6 +707,7 @@ export default function Databases({
         (action === 'New database' || db) &&
         (action !== 'Drop table' || table) && (
           <Editor
+            managed={managed}
             action={action}
             close={() => {
               setAction(undefined);

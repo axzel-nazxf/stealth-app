@@ -1,7 +1,8 @@
 import { Form } from '@inertiajs/react';
-import { ExternalLink, Upload } from 'lucide-react';
+import { ExternalLink, Upload, Globe } from 'lucide-react';
 import { useState } from 'react';
 import { Modal } from './Modal';
+import { DeploymentArchive } from './DeploymentArchive';
 
 export type Hosting = {
   enabled: boolean;
@@ -31,10 +32,13 @@ export function SiteDeployment({
   return (
     <section className="sd-panel sp-hosting" aria-labelledby="sp-hosting">
       <div className="sd-panel-head">
-        <h2 id="sp-hosting">Static hosting</h2>
+        <h2 id="sp-hosting">
+          <Globe aria-hidden="true" />
+          Static hosting
+        </h2>
         {enabled && (
           <button
-            className="sd-primary"
+            className="sd-border"
             type="button"
             onClick={() => setDialog('deploy')}
           >
@@ -89,25 +93,15 @@ export function SiteDeployment({
             disableWhileProcessing
             onSuccess={close}
           >
-            {({ errors, processing, progress }) => (
+            {({ errors, clearErrors, setError, processing, progress }) => (
               <>
                 <input name="revision" type="hidden" value={site.revision} />
-                <label>
-                  Site ZIP archive
-                  <input
-                    name="archive"
-                    type="file"
-                    accept=".zip,application/zip"
-                    data-initial-focus
-                    aria-invalid={Boolean(errors.archive)}
-                    aria-describedby="site-zip-help"
-                    required
-                  />
-                </label>
-                <p id="site-zip-help">
-                  Select a ZIP up to 8 MiB with index.html at its root and any
-                  assets it uses. The site will be public on the hosting origin.
-                </p>
+                <DeploymentArchive
+                  kind="site"
+                  error={errors.archive}
+                  setError={setError}
+                  clearErrors={clearErrors}
+                />
                 <label className="sp-site-option">
                   <input
                     name="spa"
@@ -124,13 +118,11 @@ export function SiteDeployment({
                     value={progress.percentage}
                   />
                 )}
-                {(errors.archive || errors.revision) && (
-                  <p role="alert">{errors.archive ?? errors.revision}</p>
-                )}
+                {errors.revision && <p role="alert">{errors.revision}</p>}
                 <button
                   className="sd-primary"
                   type="submit"
-                  disabled={processing}
+                  disabled={processing || Boolean(errors.revision)}
                 >
                   {processing ? 'Publishing…' : 'Publish deployment'}
                 </button>
@@ -160,7 +152,7 @@ export function SiteDeployment({
                 <button
                   className="sd-danger"
                   type="submit"
-                  disabled={processing}
+                  disabled={processing || Boolean(errors.revision)}
                 >
                   Confirm unpublish
                 </button>

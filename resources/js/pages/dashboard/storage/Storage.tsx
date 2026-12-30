@@ -1,3 +1,4 @@
+import { ResourceStart } from '../WorkspaceTools';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
@@ -19,6 +20,7 @@ import { zipSync } from 'fflate';
 import { Modal } from '../Modal';
 import { useActivity } from '../observe/journal';
 import {
+  isFile,
   loadStorage,
   objectPath,
   saveStorage,
@@ -29,21 +31,32 @@ import {
   type Entry,
   type Storage as Catalog,
 } from './objects';
+import {
+  contents,
+  loadPrivateStorage,
+  savePrivateStorage,
+} from './privateFiles';
 import './storage.css';
 
 type Props = { scope: string };
 type Dialog =
-  'bucket' | 'folder' | 'rename' | 'move' | 'copy' | 'delete' | 'preview';
+  | 'bucket'
+  | 'folder'
+  | 'rename'
+  | 'move'
+  | 'copy'
+  | 'delete'
+  | 'deleteBucket'
+  | 'preview';
 
 function size(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 }
 
-function download(entry: Entry) {
-  if (!entry.blob) return;
-  const url = URL.createObjectURL(entry.blob);
+async function download(entry: Entry) {
+  const url = URL.createObjectURL(await contents(entry));
   const link = document.createElement('a');
   link.href = url;
   link.download = entry.name;
@@ -52,6 +65,32 @@ function download(entry: Entry) {
 }
 
 export default function Storage({ scope }: Props) {
+  const [cloud, setCloud] = useState(true);
+  return (
+    <FileManager
+      key={cloud ? 'cloud' : 'browser'}
+      scope={scope}
+      cloud={cloud}
+      switchMode={() => setCloud(!cloud)}
+    />
+  );
+}
+
+function FileManager({
+  scope,
+  cloud,
+  switchMode,
+}: Props & { cloud: boolean; switchMode: () => void }) {
+  const location = cloud ? 'private storage' : 'this browser';
+  const save = (current: Catalog, buckets: Bucket[]) =>
+    cloud
+      ? savePrivateStorage(current, buckets)
+      : saveStorage(scope, current, buckets);
+  function downloadFile(entry: Entry) {
+    void download(entry).catch(() =>
+      setError('Could not download this file. Reload and try again.'),
+    );
+  }
   const [catalog, setCatalog] = useState<Catalog>();
   const [bucketId, setBucketId] = useState('');
   const [folderId, setFolderId] = useState('');
@@ -69,19 +108,24 @@ export default function Storage({ scope }: Props) {
 
   useEffect(() => {
     let active = true;
-    loadStorage(scope)
+    (cloud ? loadPrivateStorage() : loadStorage(scope))
       .then((data) => {
         if (!active) return;
         setCatalog(data);
         setBucketId(data.buckets[0]?.id ?? '');
       })
-      .catch(() => {
-        if (active) setError('Browser storage could not be opened.');
+      .catch((reason) => {
+        if (active)
+          setError(
+            cloud && reason instanceof Error
+              ? reason.message
+              : 'Browser storage could not be opened.',
+          );
       });
     return () => {
       active = false;
     };
-  }, [scope]);
+  }, [scope, cloud]);
 
   const bucket = catalog?.buckets.find((item) => item.id === bucketId);
   const folders = useMemo(() => {
@@ -101,24 +145,36 @@ export default function Storage({ scope }: Props) {
       .filter((item) => item.parent === folderId)
       .filter((item) => item.name.toLowerCase().includes(query.toLowerCase()))
       .sort((a, b) => {
-        if (!!a.blob !== !!b.blob) return a.blob ? 1 : -1;
+        if (isFile(a) !== isFile(b)) return isFile(a) ? 1 : -1;
         if (sort === 'updated') return b.updated - a.updated;
         if (sort === 'size') return b.size - a.size;
         return a.name.localeCompare(b.name);
       });
   }, [bucket, folderId, query, sort]);
 
-  async function replace(buckets: Bucket[], message: string) {
+  function browse(bucket: string, folder = '') {
+    setBucketId(bucket);
+    setFolderId(folder);
+    setQuery('');
+    setChosen([]);
+  }
+
+  async function replace(
+    buckets: Bucket[],
+    message: string,
+    nextBucket?: string,
+  ) {
     if (!catalog) return;
     setBusy(true);
     setError('');
     setStatus('');
     try {
-      const next = await saveStorage(scope, catalog, buckets);
+      const next = await save(catalog, buckets);
       setCatalog(next);
-      setChosen([]);
+      if (nextBucket !== undefined) browse(nextBucket);
+      else setChosen([]);
       setStatus(message);
-      record([{ category: 'Storage', message, notice: 'Changes' }]);
+      if (!cloud) record([{ category: 'Storage', message, notice: 'Changes' }]);
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -150,9 +206,7 @@ export default function Storage({ scope }: Props) {
         created: Date.now(),
         items: [],
       };
-      void replace([...catalog.buckets, next], 'Bucket created.');
-      setBucketId(next.id);
-      setFolderId('');
+      void replace([...catalog.buckets, next], 'Bucket created.', next.id);
     }
     if (dialog === 'folder' && bucket) {
       const name = value.trim();
@@ -188,7 +242,7 @@ export default function Storage({ scope }: Props) {
           (item) =>
             item.id !== target.id &&
             item.parent === target.parent &&
-            item.name.toLowerCase() === name.toLowerCase(),
+            item.name === name,
         )
       )
         return setError('An item with this name already exists here.');
@@ -304,7 +358,9 @@ export default function Storage({ scope }: Props) {
   async function downloadArchive() {
     if (!bucket || !chosen.length) return;
     const ids = descendants(bucket.items, chosen);
-    const files = bucket.items.filter((item) => ids.has(item.id) && item.blob);
+    const files = bucket.items.filter(
+      (item) => ids.has(item.id) && isFile(item),
+    );
     if (!files.length) {
       setError('Select a file or a folder that contains files.');
       return;
@@ -313,10 +369,10 @@ export default function Storage({ scope }: Props) {
     setError('');
     setStatus('Preparing ZIP download…');
     try {
-      const archive: Record<string, Uint8Array> = {};
+      const archive: Record<string, Uint8Array> = Object.create(null);
       for (const item of files) {
         archive[objectPath(bucket.items, item)] = new Uint8Array(
-          await item.blob!.arrayBuffer(),
+          await (await contents(item)).arrayBuffer(),
         );
       }
       const url = URL.createObjectURL(
@@ -328,12 +384,13 @@ export default function Storage({ scope }: Props) {
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 10000);
       setStatus('ZIP download started.');
-      record([
-        {
-          category: 'Storage',
-          message: `Downloaded ${files.length} files as ZIP from ${bucket.name}`,
-        },
-      ]);
+      if (!cloud)
+        record([
+          {
+            category: 'Storage',
+            message: `Downloaded ${files.length} files as ZIP from ${bucket.name}`,
+          },
+        ]);
     } catch {
       setError('Could not package the selected files for download.');
     } finally {
@@ -343,28 +400,12 @@ export default function Storage({ scope }: Props) {
 
   function removeItems() {
     if (!catalog || !bucket) return;
-    const ids = new Set(chosen.length ? chosen : target ? [target.id] : []);
-    let removed = true;
-    while (removed) {
-      removed = false;
-      for (const item of bucket.items) {
-        if (ids.has(item.parent) && !ids.has(item.id)) {
-          ids.add(item.id);
-          removed = true;
-        }
-      }
-    }
-    if (target?.type === 'bucket') {
-      void replace(
-        catalog.buckets.filter((item) => item.id !== bucket.id),
-        'Bucket deleted.',
-      );
-      setBucketId(
-        catalog.buckets.find((item) => item.id !== bucket.id)?.id ?? '',
-      );
-      setFolderId('');
+    if (dialog === 'deleteBucket') {
+      const remaining = catalog.buckets.filter((item) => item.id !== bucket.id);
+      void replace(remaining, 'Bucket deleted.', remaining[0]?.id ?? '');
       return;
     }
+    const ids = descendants(bucket.items, target ? [target.id] : chosen);
     void replace(
       catalog.buckets.map((item) =>
         item.id === bucket.id
@@ -376,11 +417,18 @@ export default function Storage({ scope }: Props) {
   }
 
   async function upload(files: FileList | null) {
-    if (!catalog || !bucket || !files?.length) return;
+    if (busy || !catalog || !bucket || !files?.length) return;
+    if (
+      cloud &&
+      (files.length > 50 ||
+        Array.from(files).reduce((size, file) => size + file.size, 0) >
+          8 * 1024 * 1024)
+    )
+      return setError('Upload up to 50 files and 8 MiB at a time.');
     const additions: Entry[] = [];
     for (const file of Array.from(files)) {
       if (file.size > 32 * 1024 * 1024) {
-        setError(`${file.name} exceeds the 32 MB per-file limit.`);
+        setError(`${file.name} exceeds the 32 MiB per-file limit.`);
         return;
       }
       const name = file.name;
@@ -407,9 +455,9 @@ export default function Storage({ scope }: Props) {
         blob: file,
       });
     }
+    setBusy(true);
     try {
-      const next = await saveStorage(
-        scope,
+      const next = await save(
         catalog,
         catalog.buckets.map((item) =>
           item.id === bucket.id
@@ -420,25 +468,29 @@ export default function Storage({ scope }: Props) {
       setCatalog(next);
       setError('');
       setStatus(
-        `${additions.length} ${additions.length === 1 ? 'file' : 'files'} saved in this browser.`,
+        `${additions.length} ${additions.length === 1 ? 'file' : 'files'} saved in ${location}.`,
       );
-      record([
-        {
-          category: 'Storage',
-          message: `${additions.length} ${additions.length === 1 ? 'file' : 'files'} uploaded to ${bucket.name}`,
-          notice: 'Changes',
-        },
-      ]);
+      if (!cloud)
+        record([
+          {
+            category: 'Storage',
+            message: `${additions.length} ${additions.length === 1 ? 'file' : 'files'} uploaded to ${bucket.name}`,
+            notice: 'Changes',
+          },
+        ]);
     } catch (reason) {
       setError(
         reason instanceof Error
           ? reason.message
           : 'Could not save these files.',
       );
+    } finally {
+      setBusy(false);
     }
   }
 
   function openDialog(next: Dialog, item?: Entry) {
+    setStatus('');
     setTarget(item);
     setValue(next === 'rename' ? (item?.name ?? '') : '');
     setError('');
@@ -455,18 +507,45 @@ export default function Storage({ scope }: Props) {
       <div className="sd-page-heading">
         <div>
           <h1>Storage</h1>
-          <p>Organize private files in this browser.</p>
         </div>
-        <span className="sd-tag">Browser preview</span>
+        {catalog && !bucket && (
+          <button className="sd-primary" onClick={() => openDialog('bucket')}>
+            <Plus aria-hidden="true" />
+            New bucket
+          </button>
+        )}
       </div>
       <div className="sd-source-line">
-        <span className="sd-tag">This device</span>
+        <div className="st-source" role="group" aria-label="Storage location">
+          <button
+            className="min-h-11 enabled:hover:underline"
+            disabled={busy}
+            aria-pressed={cloud}
+            onClick={() => {
+              if (!cloud) switchMode();
+            }}
+          >
+            Private storage
+          </button>
+          <button
+            className="min-h-11 enabled:hover:underline"
+            disabled={busy}
+            aria-pressed={!cloud}
+            onClick={() => {
+              if (cloud) switchMode();
+            }}
+          >
+            Browser preview
+          </button>
+        </div>
         <p>
-          Files are stored in this browser profile. They are not uploaded to
-          Stealth or shared with your workspace.
+          {cloud
+            ? 'Files are stored on Stealth and only accessible to your account. Upload up to 8 MiB at a time.'
+            : 'Files stay in this browser on this device. Stealth does not receive a copy.'}
         </p>
       </div>
-      {error && (
+      {cloud && catalog && <Usage catalog={catalog} />}
+      {error && !dialog && (
         <p className="st-alert" role="alert">
           {error}
         </p>
@@ -477,7 +556,7 @@ export default function Storage({ scope }: Props) {
         </p>
       )}
       {!catalog ? (
-        <p role="status">Opening browser storage…</p>
+        !error && <p role="status">Opening storage…</p>
       ) : (
         <section
           className="sd-panel st-panel"
@@ -491,97 +570,96 @@ export default function Storage({ scope }: Props) {
             void upload(event.dataTransfer.files);
           }}
         >
-          <div className="sd-panel-head st-storage-head">
-            <div className="st-bucket-control">
-              {catalog.buckets.length ? (
-                <label>
-                  Bucket
-                  <select
-                    value={bucketId}
-                    onChange={(event) => {
-                      setBucketId(event.target.value);
-                      setFolderId('');
-                      setChosen([]);
-                    }}
-                  >
-                    {catalog.buckets.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <div>
-                  <h2>Private buckets</h2>
-                  <p>Create a bucket to store files on this device.</p>
-                </div>
-              )}
-              <button
-                className="sd-primary"
-                onClick={() => openDialog('bucket')}
-              >
-                <Plus aria-hidden="true" /> New bucket
-              </button>
-            </div>
-            {bucket && (
-              <div className="st-toolbar">
-                <button
-                  className="sd-border"
-                  onClick={() => openDialog('folder')}
-                >
-                  <FolderPlus aria-hidden="true" /> New folder
-                </button>
-                <label className="sd-primary st-upload">
-                  <Upload aria-hidden="true" /> Upload files
-                  <input
-                    type="file"
-                    multiple
-                    onChange={(event) => {
-                      void upload(event.currentTarget.files);
-                      event.currentTarget.value = '';
-                    }}
-                  />
-                </label>
-                <button
-                  className="sd-danger"
-                  disabled={!chosen.length || busy}
-                  onClick={() => openDialog('delete')}
-                >
-                  <Trash2 aria-hidden="true" /> Delete selected
-                </button>
-                <button
-                  className="sd-border"
-                  disabled={!chosen.length || busy}
-                  onClick={() => {
-                    setDestination('');
-                    openDialog('move');
-                  }}
-                >
-                  <MoveRight aria-hidden="true" /> Move
-                </button>
-                <button
-                  className="sd-border"
-                  disabled={!chosen.length || busy}
-                  onClick={() => {
-                    setDestination('');
-                    openDialog('copy');
-                  }}
-                >
-                  <Copy aria-hidden="true" /> Copy
-                </button>
-                <button
-                  className="sd-border"
-                  disabled={!chosen.length || busy}
-                  onClick={() => void downloadArchive()}
-                >
-                  <Archive aria-hidden="true" /> Download ZIP
-                </button>
-              </div>
-            )}
-          </div>
-          {bucket && (
+          {!bucket ? (
+            <ResourceStart icon={HardDrive} title="Create a private bucket">
+              A bucket holds your files and folders. You can store up to 64 MiB
+              across buckets in {location}.
+            </ResourceStart>
+          ) : (
             <>
+              <div className="sd-panel-head st-storage-head">
+                <div className="st-bucket-control">
+                  <label>
+                    Bucket
+                    <select
+                      value={bucketId}
+                      onChange={(event) => {
+                        browse(event.target.value);
+                      }}
+                    >
+                      {catalog.buckets.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    className="sd-primary"
+                    onClick={() => openDialog('bucket')}
+                  >
+                    <Plus aria-hidden="true" /> New bucket
+                  </button>
+                </div>
+                <div className="st-toolbar">
+                  <button
+                    className="sd-border"
+                    onClick={() => openDialog('folder')}
+                  >
+                    <FolderPlus aria-hidden="true" /> New folder
+                  </button>
+                  <label className="sd-primary st-upload">
+                    <Upload aria-hidden="true" /> Upload files
+                    <input
+                      type="file"
+                      multiple
+                      onChange={(event) => {
+                        void upload(event.currentTarget.files);
+                        event.currentTarget.value = '';
+                      }}
+                    />
+                  </label>
+                  {!!chosen.length && (
+                    <>
+                      <span>{chosen.length} selected</span>
+                      <button
+                        className="sd-danger"
+                        disabled={busy}
+                        onClick={() => openDialog('delete')}
+                      >
+                        <Trash2 aria-hidden="true" /> Delete selected
+                      </button>
+                      <button
+                        className="sd-border"
+                        disabled={busy}
+                        onClick={() => {
+                          setDestination('');
+                          openDialog('move');
+                        }}
+                      >
+                        <MoveRight aria-hidden="true" /> Move
+                      </button>
+                      <button
+                        className="sd-border"
+                        disabled={busy}
+                        onClick={() => {
+                          setDestination('');
+                          openDialog('copy');
+                        }}
+                      >
+                        <Copy aria-hidden="true" /> Copy
+                      </button>
+                      <button
+                        className="sd-border"
+                        disabled={busy}
+                        onClick={() => void downloadArchive()}
+                      >
+                        <Archive aria-hidden="true" /> Download ZIP
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
               <div className="st-file-tools">
                 <nav aria-label="Folder path" className="st-breadcrumbs">
                   {breadcrumb.map((item, index) => (
@@ -592,8 +670,7 @@ export default function Storage({ scope }: Props) {
                           index === breadcrumb.length - 1 ? 'page' : undefined
                         }
                         onClick={() => {
-                          setFolderId(item.id);
-                          setChosen([]);
+                          browse(bucket.id, item.id);
                         }}
                       >
                         {item.name}
@@ -608,7 +685,10 @@ export default function Storage({ scope }: Props) {
                     type="search"
                     placeholder="Search this folder"
                     value={query}
-                    onChange={(event) => setQuery(event.target.value)}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setChosen([]);
+                    }}
                   />
                 </label>
                 <label>
@@ -629,21 +709,10 @@ export default function Storage({ scope }: Props) {
                 <span>
                   {rows.length} {rows.length === 1 ? 'item' : 'items'}
                 </span>
-                <span>
-                  {size(total(bucket.items))} used · 64 MB local limit
-                </span>
+                <span>{size(total(bucket.items))} in this bucket</span>
                 <button
                   className="sd-danger"
-                  onClick={() =>
-                    openDialog('delete', {
-                      id: bucket.id,
-                      name: bucket.name,
-                      parent: '',
-                      size: 0,
-                      type: 'bucket',
-                      updated: bucket.created,
-                    })
-                  }
+                  onClick={() => openDialog('deleteBucket')}
                 >
                   Delete bucket
                 </button>
@@ -685,7 +754,7 @@ export default function Storage({ scope }: Props) {
                             />
                           </td>
                           <th scope="row">
-                            {item.blob ? (
+                            {isFile(item) ? (
                               item.type.startsWith('image/') ? (
                                 <Image aria-hidden="true" />
                               ) : (
@@ -694,7 +763,7 @@ export default function Storage({ scope }: Props) {
                             ) : (
                               <Folder aria-hidden="true" />
                             )}
-                            {item.blob ? (
+                            {isFile(item) ? (
                               <button
                                 className="st-name"
                                 onClick={() => openDialog('preview', item)}
@@ -705,15 +774,14 @@ export default function Storage({ scope }: Props) {
                               <button
                                 className="st-name"
                                 onClick={() => {
-                                  setFolderId(item.id);
-                                  setChosen([]);
+                                  browse(bucket.id, item.id);
                                 }}
                               >
                                 {item.name}
                               </button>
                             )}
                           </th>
-                          <td>{item.blob ? size(item.size) : 'Folder'}</td>
+                          <td>{isFile(item) ? size(item.size) : 'Folder'}</td>
                           <td>
                             <time
                               dateTime={new Date(item.updated).toISOString()}
@@ -724,10 +792,10 @@ export default function Storage({ scope }: Props) {
                             </time>
                           </td>
                           <td className="st-row-actions">
-                            {item.blob && (
+                            {isFile(item) && (
                               <button
                                 aria-label={`Download ${item.name}`}
-                                onClick={() => download(item)}
+                                onClick={() => downloadFile(item)}
                               >
                                 <ArrowDownToLine aria-hidden="true" />
                               </button>
@@ -781,18 +849,20 @@ export default function Storage({ scope }: Props) {
                     ? 'Move items'
                     : dialog === 'copy'
                       ? 'Copy items'
-                      : target?.type === 'bucket'
+                      : dialog === 'deleteBucket'
                         ? 'Delete bucket?'
                         : 'Delete items?'
           }
           close={() => setDialog(undefined)}
         >
-          {dialog === 'delete' ? (
+          {dialog === 'delete' || dialog === 'deleteBucket' ? (
             <>
               <p>
-                {target?.type === 'bucket'
-                  ? `Delete ${bucket?.name} and all files in it from this browser?`
-                  : 'Delete the selected files and folders from this browser?'}{' '}
+                {dialog === 'deleteBucket'
+                  ? `Delete ${bucket?.name} and all files in it from ${location}?`
+                  : target
+                    ? `Delete “${target.name}”${isFile(target) ? '' : ' and all its contents'} from ${location}?`
+                    : `Delete ${chosen.length} selected ${chosen.length === 1 ? 'item' : 'items'} and any contents from ${location}?`}{' '}
                 This cannot be undone.
               </p>
               <button
@@ -813,7 +883,7 @@ export default function Storage({ scope }: Props) {
                 >
                   <option value="">Bucket root</option>
                   {bucket?.items
-                    .filter((item) => !item.blob)
+                    .filter((item) => !isFile(item))
                     .filter((item) => {
                       const ids = descendants(bucket.items, chosen);
                       return !ids.has(item.id);
@@ -825,7 +895,6 @@ export default function Storage({ scope }: Props) {
                     ))}
                 </select>
               </label>
-              {error && <p role="alert">{error}</p>}
               <button className="sd-primary" disabled={busy}>
                 {busy
                   ? 'Saving…'
@@ -850,7 +919,6 @@ export default function Storage({ scope }: Props) {
                   onChange={(event) => setValue(event.target.value)}
                 />
               </label>
-              {error && <p role="alert">{error}</p>}
               <button className="sd-primary" disabled={busy}>
                 {busy
                   ? 'Saving…'
@@ -863,9 +931,10 @@ export default function Storage({ scope }: Props) {
           {error && <p role="alert">{error}</p>}
         </Modal>
       )}
-      {dialog === 'preview' && target?.blob && (
+      {dialog === 'preview' && target && isFile(target) && (
         <Modal title={target.name} close={() => setDialog(undefined)}>
-          {target.type.startsWith('image/') ? (
+          {/^image\/(png|jpeg|gif|webp|bmp)$/.test(target.type) ||
+          (!cloud && target.type.startsWith('image/')) ? (
             <ImagePreview item={target} />
           ) : /^(text\/|application\/json)/.test(target.type) ||
             /\.(txt|md|csv|json|html?)$/i.test(target.name) ? (
@@ -876,7 +945,8 @@ export default function Storage({ scope }: Props) {
               preview.
             </p>
           )}
-          <button className="sd-border" onClick={() => download(target)}>
+          {error && <p role="alert">{error}</p>}
+          <button className="sd-border" onClick={() => downloadFile(target)}>
             Download file
           </button>
         </Modal>
@@ -888,13 +958,30 @@ export default function Storage({ scope }: Props) {
 function ImagePreview({ item }: { item: Entry }) {
   const [url, setUrl] = useState('');
   useEffect(() => {
-    if (!item.blob) return;
-    const next = URL.createObjectURL(item.blob);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
+    let active = true;
+    let next = '';
+    void contents(item)
+      .then((blob) => {
+        if (!active) return;
+        next = URL.createObjectURL(blob);
+        setUrl(next);
+      })
+      .catch(() => {
+        if (active) setUrl('error');
+      });
+    return () => {
+      active = false;
+      if (next) URL.revokeObjectURL(next);
+    };
   }, [item]);
+  if (url === 'error') return <p role="alert">Image unavailable.</p>;
   return url ? (
-    <img className="st-preview-image" src={url} alt={item.name} />
+    <img
+      className="st-preview-image"
+      src={url}
+      alt={item.name}
+      onError={() => setUrl('error')}
+    />
   ) : null;
 }
 
@@ -902,12 +989,66 @@ function TextPreview({ item }: { item: Entry }) {
   const [text, setText] = useState('Loading file…');
   useEffect(() => {
     let active = true;
-    void item.blob?.text().then((contents) => {
-      if (active) setText(contents.slice(0, 100000));
-    });
+    void contents(item)
+      .then((blob) => blob.slice(0, 100000).text())
+      .then((text) => {
+        if (active) setText(text);
+      })
+      .catch(() => {
+        if (active) setText('Preview unavailable.');
+      });
     return () => {
       active = false;
     };
   }, [item]);
   return <pre className="st-preview-text">{text}</pre>;
+}
+
+function Usage({ catalog }: { catalog: Catalog }) {
+  const bytes = catalog.buckets.reduce((n, b) => n + total(b.items), 0);
+  const limit = 64 * 1024 * 1024;
+  const percent = (100 * bytes) / limit;
+  const items = catalog.buckets.reduce((n, b) => n + b.items.length, 0);
+  return (
+    <div className="wi-limits">
+      <div>
+        <span>Storage used</span>
+        <strong>
+          {size(bytes)} <small>of 64 MiB</small>
+        </strong>
+        <meter
+          className="accent-current"
+          aria-label="Private storage usage"
+          value={bytes}
+          max={limit}
+          low={limit * 0.8}
+          high={limit * 0.9}
+          optimum={0}
+        />
+      </div>
+      <div>
+        <span>Buckets</span>
+        <strong>
+          {catalog.buckets.length} <small>of 20</small>
+        </strong>
+        <meter aria-label="Buckets" value={catalog.buckets.length} max={20} />
+      </div>
+      <div>
+        <span>Stored items</span>
+        <strong>
+          {items} <small>of 500</small>
+        </strong>
+        <meter aria-label="Stored items" value={items} max={500} />
+      </div>
+      {percent >= 80 && (
+        <p role="status">
+          {percent >= 100
+            ? 'Storage full. Remove files to upload more.'
+            : percent >= 90
+              ? '10% or less of storage remains.'
+              : 'At least 80% of storage is in use.'}
+        </p>
+      )}
+    </div>
+  );
 }

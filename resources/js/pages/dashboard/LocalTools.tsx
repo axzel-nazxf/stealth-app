@@ -26,6 +26,22 @@ function readPreview(key: string): Preview {
   }
 }
 
+function readSelection() {
+  try {
+    const hash = decodeURIComponent(window.location.hash.slice(1));
+    if (!hash) return;
+    const pair: unknown = JSON.parse(hash);
+    if (
+      Array.isArray(pair) &&
+      pair.length === 2 &&
+      pair.every((item) => typeof item === 'string')
+    )
+      return hash;
+  } catch {
+    return undefined;
+  }
+}
+
 export default function LocalTools({ page, email }: Props) {
   const account = email.trim().toLowerCase();
   const scope = `stealth-browser:${account}:personal`;
@@ -39,22 +55,46 @@ export default function LocalTools({ page, email }: Props) {
     [preview],
   );
   const journal = useJournal(scope, space);
+  const [selection, setSelection] = useState(readSelection);
+  const [warning, setWarning] = useState('');
 
   useEffect(() => {
-    try {
-      localStorage.setItem(previewKey, JSON.stringify(preview));
-    } catch {
-      // Resource data is stored separately in IndexedDB.
+    function sync(event: StorageEvent) {
+      if (event.key === previewKey || event.key === null)
+        setPreview(readPreview(previewKey));
     }
-  }, [preview, previewKey]);
+    function syncSelection() {
+      setSelection(readSelection());
+    }
+    window.addEventListener('storage', sync);
+    window.addEventListener('hashchange', syncSelection);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('hashchange', syncSelection);
+    };
+  }, [previewKey]);
+
+  function selectService(id?: string) {
+    const url = new URL(window.location.href);
+    url.hash = id ? encodeURIComponent(id) : '';
+    history.replaceState(history.state, '', url);
+    setSelection(id);
+  }
 
   function saveProjects(projects: Project[]) {
-    setPreview((current) => ({
-      ...current,
-      spaces: current.spaces.map((workspace) =>
+    const next = {
+      ...preview,
+      spaces: preview.spaces.map((workspace) =>
         workspace.id === space.id ? { ...workspace, projects } : workspace,
       ),
-    }));
+    };
+    setPreview(next);
+    try {
+      localStorage.setItem(previewKey, JSON.stringify(next));
+      setWarning('');
+    } catch {
+      setWarning('Sample changes could not be saved in this browser.');
+    }
   }
 
   function loadSamples() {
@@ -69,6 +109,7 @@ export default function LocalTools({ page, email }: Props) {
   }
 
   function clearSamples() {
+    selectService();
     saveProjects([]);
     journal.record([
       {
@@ -86,16 +127,12 @@ export default function LocalTools({ page, email }: Props) {
         : destination === 'Monitoring'
           ? '/dashboard/monitoring'
           : '/dashboard';
-    router.visit(path, {
-      preserveScroll: true,
-      onSuccess: () => {
-        if (selection) window.location.hash = encodeURIComponent(selection);
-      },
-    });
+    router.visit(selection ? path + '#' + encodeURIComponent(selection) : path);
   }
 
   return (
     <ActivityProvider value={journal.record}>
+      {warning && <p role="alert">{warning}</p>}
       {page === 'storage' ? (
         <Storage scope={scope} />
       ) : page === 'databases' ? (
@@ -108,6 +145,8 @@ export default function LocalTools({ page, email }: Props) {
         />
       ) : (
         <Observe
+          selection={selection}
+          selectService={selectService}
           page={
             page === 'monitoring'
               ? 'Monitoring'

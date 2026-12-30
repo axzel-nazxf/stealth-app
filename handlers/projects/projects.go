@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"strings"
+	"unicode/utf8"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
@@ -50,16 +52,51 @@ func (f *ProjectRemoval) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Revision, rule.Min(1)))
 }
 
+type filters struct {
+	Search string `json:"q"`
+	Order  string `json:"sort"`
+	State  string `json:"state"`
+}
+
 func Index(r *web.Request) *web.Response {
 	if err := auth.Authorize(r, models.ViewDashboard(models.RoleCustomer)); err != nil {
 		return web.Fail(err)
 	}
-	projects, err := model.Query[models.WorkspaceProject]().WhereEq("user_id", models.CurrentUser(r).ID).
-		OrderByDesc("id").Paginate(r, r.Page(20))
+	filter, err := r.Query[filters]()
 	if err != nil {
 		return web.Fail(err)
 	}
-	return dashboards.Projects(r, inertia.Props{"projects": projects.Items(), "page": projects.CurrentPage(), "lastPage": projects.LastPage()})
+	filter.Search = strings.TrimSpace(filter.Search)
+	if utf8.RuneCountInString(filter.Search) > 100 {
+		return web.Abort(400)
+	}
+	q := dashboards.ProjectSummaries(models.CurrentUser(r).ID)
+	if filter.Search != "" {
+		q = q.WhereRaw("strpos(lower(projects.name || ' #' || projects.id),lower(?)) > 0", filter.Search)
+	}
+	switch filter.State {
+	case "published":
+		q = q.WhereNotNull("sites.published_at")
+	case "backend":
+		q = q.WhereNotNull("applications.workspace_project_id")
+	case "draft":
+		q = q.WhereNull("sites.published_at").WhereNull("applications.workspace_project_id")
+	default:
+		filter.State = ""
+	}
+	switch filter.Order {
+	case "name":
+		q = q.OrderBy("projects.name")
+	case "updated":
+		q = q.OrderByDesc("projects.updated_at")
+	default:
+		filter.Order = ""
+	}
+	projects, err := q.OrderByDesc("projects.id").Paginate[dashboards.ProjectSummary](r, r.Page(20))
+	if err != nil {
+		return web.Fail(err)
+	}
+	return dashboards.Projects(r, inertia.Props{"filters": filter, "projects": projects.Items(), "page": projects.CurrentPage(), "lastPage": projects.LastPage()})
 }
 
 func Show(r *web.Request) *web.Response {
@@ -80,12 +117,20 @@ func Show(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	origin, originErr := hosting.ConfiguredOrigin(r)
+	var address *subdomain
+	if originErr == nil {
+		value, err := projectSubdomain(r, project.ID, origin)
+		if err != nil {
+			return web.Fail(err)
+		}
+		address = &value
+	}
 	siteURL := ""
 	if originErr == nil && site.PublishedAt != nil {
 		siteURL = origin.SiteURL(site.SiteKey)
 	}
 	return dashboards.Projects(r, inertia.Props{
-		"project": project, "services": services, "application": application, "hosting": inertia.Props{
+		"project": project, "services": services, "subdomain": address, "application": application, "hosting": inertia.Props{
 			"enabled": originErr == nil, "site": site, "url": siteURL,
 		},
 	})
@@ -181,6 +226,10 @@ func ownedProject(r *web.Request) (models.WorkspaceProject, *web.Response) {
 		return models.WorkspaceProject{}, web.Fail(err)
 	}
 	return project, nil
+}
+
+func lockProject(ctx context.Context, project models.WorkspaceProject) (models.WorkspaceProject, error) {
+	return model.Query[models.WorkspaceProject]().WhereEq("user_id", project.UserID).LockForUpdate().Find(ctx, project.ID)
 }
 
 func projectWriteError(err error) *web.Response {

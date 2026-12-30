@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/google/uuid"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -70,12 +69,14 @@ func TestPublishingWorkspaceSite(t *testing.T) {
 	c.ActingAs(&owner).Get("/dashboard/domains").AssertOK().AssertPropCount("publishedSites", 0)
 	c.ActingAs(&owner).Upload(deploy, url.Values{"revision": {"3"}}, second).AssertRedirect(path)
 	c.ActingAs(&owner).Get(path).AssertOK().AssertProp("workspace.hosting.url", publicURL)
-	c.ActingAs(&owner).DeleteJSON(path, map[string]int{"revision": 1}).AssertRedirect("/dashboard")
+	c.ActingAs(&owner).DeleteJSON(path, map[string]int{"revision": 1}).AssertInvalid("revision")
+	c.ActingAs(&owner).Get(path).AssertOK().AssertProp("workspace.project.revision", 5)
+	c.ActingAs(&owner).DeleteJSON(path, map[string]int{"revision": 5}).AssertRedirect("/dashboard")
 	c.AssertDatabaseMissing("published_site_assets", db.Values{"site_key": site.SiteKey})
 }
 
 func TestDeletingAProjectRetiresItsProvisionedAddress(t *testing.T) {
-	key := uuid.NewString()
+	const key = "230b90b5-5638-489f-94bf-25cca04e537a"
 	t.Setenv("STEALTH_SITES_URL", "https://example.net")
 	t.Setenv("STEALTH_SITES_HOST_PREFIX", "site-")
 	t.Setenv("STEALTH_SITES_KEYS", key)
@@ -96,7 +97,7 @@ func TestDeletingAProjectRetiresItsProvisionedAddress(t *testing.T) {
 	first := projectPath(owner)
 	c.ActingAs(&owner).Upload(first+"/deployment", fields, archive).AssertRedirect(first)
 	c.ActingAs(&owner).Get(first).AssertOK().AssertProp("workspace.hosting.url", "https://site-"+key+".example.net/")
-	c.ActingAs(&owner).DeleteJSON(first, map[string]int{"revision": 1}).AssertRedirect("/dashboard")
+	c.ActingAs(&owner).DeleteJSON(first, map[string]int{"revision": 2}).AssertRedirect("/dashboard")
 	c.ActingAs(&other).Post("/dashboard/projects", url.Values{"name": {"second"}}).AssertOK()
 	second := projectPath(other)
 	c.ActingAs(&other).From(second).Upload(second+"/deployment", fields, archive).AssertInvalid("archive")

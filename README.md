@@ -11,9 +11,11 @@ A self-hosted dashboard for managing projects, publishing static sites and handl
 - Publish, update and unpublish static ZIP bundles through a separately configured site reader. Single-page apps can fall back to `index.html`.
 - Deploy Node.js applications, inspect logs and roll back a release when an isolated runner is configured.
 - Open, reply to and resolve support tickets. Administrators can reopen tickets.
+- Choose a named HTTPS address on an instance with managed subdomains configured.
+- Keep files in private workspace storage. Configure the optional MySQL service for private tables, snapshots and scoped TLS client connections.
 - Check application availability at `/status` and switch between light and dark themes.
 
-The default installation runs the dashboard. Site publishing and backend execution require additional services. Social login, managed databases, billing and production telemetry are unavailable. The source edition has its own home page and excludes the hosted site's promotional material.
+The default installation runs the dashboard. Site publishing and backend execution require additional services. Managed MySQL needs a private socket connection. Social login and payment processing are unavailable. The source edition has its own home page and excludes the hosted site's promotional material.
 
 <details>
 <summary>More screenshots from a local installation</summary>
@@ -64,15 +66,15 @@ Open [the dashboard entry page](http://127.0.0.1:8240) and select **Create accou
 
 The application reads [the example settings](.env.example) from your local `.env` copy. Process environment variables take precedence.
 
-| Setting                                                         | Purpose                                                                                                         |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `APP_NAME`, `APP_URL`                                           | Instance label and dashboard origin. Match the URL to the server port.                                          |
-| `APP_KEY`                                                       | Unique application encryption key. Generate once per installation and keep it private.                          |
-| `DATABASE_URL`                                                  | PostgreSQL connection for the dashboard.                                                                        |
-| `SESSION_DRIVER`, `CACHE_STORE`, `QUEUE_CONNECTION`             | File sessions, in-memory cache and synchronous jobs for local use.                                              |
-| `MAIL_MAILER`                                                   | The local log transport does not deliver email. Keep logs private.                                              |
-| `INERTIA_SSR`                                                   | Set to true only with a running SSR process. Build with `npm run build:ssr`, then run `npm run ssr` separately. |
-| `STEALTH_SITES_*`, `STEALTH_RUNNER_*`, `STEALTH_APPLICATIONS_*` | Optional hosting configuration. See [local hosting](docs/hosting.md).                                           |
+| Setting                                                         | Purpose                                                                                                                                   |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_NAME`, `APP_URL`                                           | Instance label and dashboard origin. Match the URL to the server port.                                                                    |
+| `APP_KEY`                                                       | Unique application encryption key. Generate once per installation and keep it private.                                                    |
+| `DATABASE_URL`                                                  | PostgreSQL connection for the dashboard.                                                                                                  |
+| `SESSION_DRIVER`, `CACHE_STORE`, `QUEUE_CONNECTION`             | File sessions, in-memory cache and synchronous jobs for local use.                                                                        |
+| `MAIL_MAILER`                                                   | The local log transport does not deliver email. Keep logs private.                                                                        |
+| `INERTIA_SSR`                                                   | Set to true only with a running SSR process. Build with `npm run build:ssr`, then run `npm run ssr` separately.                           |
+| `STEALTH_SITES_*`, `STEALTH_RUNNER_*`, `STEALTH_APPLICATIONS_*` | Optional hosting configuration. See [local hosting](docs/hosting.md) and [release operations](docs/implementation/hosting-operations.md). |
 
 For a local admin, supply `ADMIN_EMAIL` and `ADMIN_PASSWORD` privately in your environment and run `go run . db:seed`. Use a fresh address. The seeder also creates a test user and can change an existing account's role without resetting its password. Use it only in a disposable development environment. Remove the seed credentials afterwards.
 

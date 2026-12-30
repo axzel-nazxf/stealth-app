@@ -1,7 +1,8 @@
 import { Form, Link } from '@inertiajs/react';
-import { ExternalLink, Upload } from 'lucide-react';
+import { ExternalLink, Upload, Server } from 'lucide-react';
 import { useState } from 'react';
 import { Modal } from './Modal';
+import { DeploymentArchive } from './DeploymentArchive';
 
 export type ApplicationHosting = {
   enabled: boolean;
@@ -31,10 +32,13 @@ export function ApplicationDeployment({
   return (
     <section className="sd-panel sp-hosting" aria-labelledby="sp-application">
       <div className="sd-panel-head">
-        <h2 id="sp-application">Backend hosting</h2>
+        <h2 id="sp-application">
+          <Server aria-hidden="true" />
+          Backend hosting
+        </h2>
         {available && (
           <button
-            className="sd-primary"
+            className="sd-border"
             type="button"
             onClick={() => setDialog('deploy')}
           >
@@ -112,36 +116,24 @@ export function ApplicationDeployment({
             disableWhileProcessing
             onSuccess={close}
           >
-            {({ errors, processing }) => (
+            {({ errors, clearErrors, setError, processing }) => (
               <>
                 <input
                   name="revision"
                   type="hidden"
                   value={application.revision}
                 />
-                <label>
-                  Backend ZIP archive
-                  <input
-                    name="archive"
-                    type="file"
-                    accept=".zip,application/zip"
-                    data-initial-focus
-                    aria-describedby="application-zip-help"
-                    required
-                  />
-                </label>
-                <p id="application-zip-help">
-                  Choose a ZIP up to 256 KiB containing only server.cjs up to 96
-                  KiB. Listen on 0.0.0.0:8080 and return HTTP 2xx at /healthz.
-                  Network access and package installation are disabled.
-                </p>
-                {(errors.archive || errors.revision) && (
-                  <p role="alert">{errors.archive ?? errors.revision}</p>
-                )}
+                <DeploymentArchive
+                  kind="backend"
+                  error={errors.archive}
+                  setError={setError}
+                  clearErrors={clearErrors}
+                />
+                {errors.revision && <p role="alert">{errors.revision}</p>}
                 <button
                   className="sd-primary"
                   type="submit"
-                  disabled={processing}
+                  disabled={processing || Boolean(errors.revision)}
                 >
                   {processing ? 'Checking and starting…' : 'Publish backend'}
                 </button>
@@ -176,7 +168,7 @@ export function ApplicationDeployment({
                 <button
                   type="submit"
                   className="sd-primary"
-                  disabled={processing}
+                  disabled={processing || Boolean(errors.revision)}
                 >
                   {processing
                     ? 'Checking release…'

@@ -10,6 +10,9 @@ import (
 	"go.laravel.com/model"
 	"go.laravel.com/web"
 
+	"app/handlers/domains"
+	"app/handlers/workspacedb"
+	"app/handlers/workspacefiles"
 	"app/hosting"
 	"app/models"
 )
@@ -24,10 +27,13 @@ type publishedSite struct {
 }
 
 type adminMetrics struct {
-	Customers           int `json:"customers"`
-	Projects            int `json:"projects"`
-	PublishedSites      int `json:"publishedSites"`
-	BackendApplications int `json:"backendApplications"`
+	MySQL               *workspacedb.Metrics `json:"mysql"`
+	Customers           int                  `json:"customers"`
+	Projects            int                  `json:"projects"`
+	PublishedSites      int                  `json:"publishedSites"`
+	BackendApplications int                  `json:"backendApplications"`
+	StorageBytes        int64                `json:"storageBytes"`
+	StorageLimit        int64                `json:"storageLimit"`
 }
 
 type adminCustomer struct {
@@ -65,12 +71,45 @@ func Admin(r *web.Request) *web.Response {
 	}
 	props := inertia.Props{}
 	switch key {
-	case "overview":
+	case "overview", "infrastructure", "build-queue", "incidents":
+		if err := adminOverview(r, props); err != nil {
+			return web.Fail(err)
+		}
+		if key == "incidents" {
+			break
+		}
 		metrics, err := readAdminMetrics(r)
 		if err != nil {
 			return web.Fail(err)
 		}
+		if key == "infrastructure" {
+			metrics.StorageBytes, err = db.SelectOne[int64](r, "SELECT COALESCE(SUM(size_bytes),0)::bigint FROM workspace_storage")
+			if err != nil {
+				return web.Fail(err)
+			}
+			metrics.StorageLimit = workspacefiles.ServerQuota
+			metrics.MySQL = workspacedb.Summary(r)
+		}
 		props["adminMetrics"] = metrics
+		if key == "overview" {
+			week, err := platformWeek(r)
+			if err != nil {
+				return web.Fail(err)
+			}
+			props["platformWeek"] = week
+			pending, err := db.Table("support_tickets").WhereEq("status", "Open").Count(r)
+			if err != nil {
+				return web.Fail(err)
+			}
+			props["openTickets"] = pending
+		}
+	case "admin-activity":
+		actions, err := db.Table("support_messages").Select("support_ticket_id", "action", "created_at").
+			WhereEq("role", models.RoleAdmin).OrderByDesc("created_at").OrderByDesc("id").Limit(20).Get[supportAction](r)
+		if err != nil {
+			return web.Fail(err)
+		}
+		props["supportActions"] = actions
 	case "customers":
 		customers, err := db.Table("users as users").
 			LeftJoin("workspace_projects as projects", "projects.user_id", "=", "users.id").
@@ -129,16 +168,59 @@ func Customer(r *web.Request) *web.Response {
 	}
 	user := models.CurrentUser(r)
 	props := inertia.Props{}
+	if page.Key == "overview" || page.Key == "billing" || page.Key == "monitoring" {
+		usage, err := workspaceTotals(r, user.ID)
+		if err != nil {
+			return web.Fail(err)
+		}
+		props["usage"] = usage
+	}
 	switch page.Key {
 	case "overview":
-		recent, err := model.Query[models.WorkspaceProject]().WhereEq("user_id", user.ID).
-			OrderByDesc("updated_at").OrderByDesc("id").Limit(5).Get(r)
+		if err := workspaceActivity(r, user.ID, false, props); err != nil {
+			return web.Fail(err)
+		}
+		recent, err := ProjectSummaries(user.ID).OrderByDesc("projects.updated_at").OrderByDesc("projects.id").Limit(5).Get[ProjectSummary](r)
 		if err != nil {
 			return web.Fail(err)
 		}
 		props["recentProjects"] = recent
+		if len(recent) > 0 {
+			services, err := model.Query[models.WorkspaceService]().WhereEq("workspace_project_id", recent[0].ID).OrderBy("name").Limit(3).Get(r)
+			if err != nil {
+				return web.Fail(err)
+			}
+			props["featuredServices"] = services
+		}
+	case "notifications", "activity-logs":
+		if err := workspaceActivity(r, user.ID, page.Key == "notifications", props); err != nil {
+			return web.Fail(err)
+		}
 	case "deployments", "domains":
+		if page.Key == "domains" {
+			checks, err := db.Select[domains.Claim](r, `SELECT c.hostname,c.challenge,c.verified,COALESCE(r.workspace_project_id,0) AS project_id,COALESCE(r.target,'') AS target FROM domain_checks c LEFT JOIN domain_routes r ON r.domain_check_id=c.id WHERE c.user_id=? ORDER BY c.id DESC LIMIT 5`, user.ID)
+			if origin, e := hosting.ConfiguredOrigin(r); e == nil {
+				for i := range checks {
+					checks[i].URL = origin.RouteURL(checks[i].Challenge)
+				}
+			}
+			if err != nil {
+				return web.Fail(err)
+			}
+			props["domainChecks"] = checks
+			targets, err := ProjectSummaries(user.ID).WhereRaw("(sites.published_at IS NOT NULL OR applications.workspace_project_id IS NOT NULL)").OrderBy("projects.name").Get[ProjectSummary](r)
+			if err != nil {
+				return web.Fail(err)
+			}
+			props["domainTargets"] = targets
+		}
 		if err := publishedSites(r, user.ID, props); err != nil {
+			return web.Fail(err)
+		}
+	}
+	switch page.Key {
+	case "deployments", "domains", "monitoring", "notifications":
+		if err := customerBackends(r, user.ID, props); err != nil {
 			return web.Fail(err)
 		}
 	}
@@ -147,7 +229,15 @@ func Customer(r *web.Request) *web.Response {
 
 // Projects renders the dashboard shell for the existing customer project actions.
 func Projects(r *web.Request, workspace inertia.Props) *web.Response {
-	return render(r, customerNavigation, projectsPage, inertia.Props{"workspace": workspace})
+	props := inertia.Props{"workspace": workspace}
+	if workspace["project"] == nil {
+		usage, err := workspaceTotals(r, models.CurrentUser(r).ID)
+		if err != nil {
+			return web.Fail(err)
+		}
+		workspace["usage"] = usage
+	}
+	return render(r, customerNavigation, projectsPage, props)
 }
 
 func publishedSites(r *web.Request, userID int64, props inertia.Props) error {

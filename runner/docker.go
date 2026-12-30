@@ -3,7 +3,6 @@
 package runner
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
@@ -17,11 +16,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 const containerLabel = "stealth.runtime=node-v1"
-const maxSource = 96 << 10
 
 var imageID = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 var containerID = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -38,34 +35,17 @@ func releaseSubnet(value string) bool {
 	return first == 10 && second == 254 && third >= 1 && third <= 254 && fourth == 0
 }
 
-func source(archive []byte) ([]byte, error) {
-	z, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
-	if err != nil || len(z.File) != 1 {
-		return nil, errors.New("Upload a ZIP containing only server.cjs at its root.")
-	}
-	f := z.File[0]
-	if f.Name != "server.cjs" || !f.Mode().IsRegular() || f.UncompressedSize64 > maxSource {
-		return nil, errors.New("Include a regular server.cjs file up to 96 KiB.")
-	}
-	file, err := f.Open()
-	if err != nil {
-		return nil, errors.New("Could not open server.cjs.")
-	}
-	defer file.Close()
-	code, err := io.ReadAll(io.LimitReader(file, maxSource+1))
-	if err != nil || len(code) == 0 || len(code) > maxSource || !utf8.Valid(code) || bytes.IndexByte(code, 0) >= 0 {
-		return nil, errors.New("server.cjs is empty, damaged, or too large.")
-	}
-	return code, nil
+type cappedOutput struct {
+	data bytes.Buffer
 }
 
-type cappedOutput struct {
-	bytes.Buffer
+func (b *cappedOutput) String() string {
+	return b.data.String()
 }
 
 func (b *cappedOutput) Write(p []byte) (int, error) {
-	n := min(len(p), (12<<10)-b.Len())
-	_, _ = b.Buffer.Write(p[:n])
+	n := min(len(p), maxLogBytes-b.data.Len())
+	_, _ = b.data.Write(p[:n])
 	return len(p), nil
 }
 

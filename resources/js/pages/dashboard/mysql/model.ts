@@ -23,7 +23,12 @@ export type Instance = {
   tables: Table[];
   backups: { at: number; tables: Table[] }[];
 };
-export type Catalog = { revision: number; databases: Instance[] };
+export type Catalog = {
+  owner?: string;
+  version?: string;
+  revision: number;
+  databases: Instance[];
+};
 export const quote = (name: string) => '`' + name + '`';
 export const idColumn: Column = { name: 'id', type: 'INT' };
 export function identifier(value: string, existing: string[]) {

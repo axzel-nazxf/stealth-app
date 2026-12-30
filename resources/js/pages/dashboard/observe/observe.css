@@ -1,4 +1,4 @@
-.sd main.ob {
+.sd section.ob {
   & dialog.ob-log {
     width: min(780px, 95vw);
   }
@@ -74,13 +74,6 @@
     accent-color: var(--blue);
     cursor: pointer;
   }
-  & .ob-empty {
-    padding: 36px 0;
-    border-top: 1px solid var(--line);
-  }
-  & .ob-empty p {
-    margin: 6px 0 14px;
-  }
   & .ob-modes {
     border-bottom: 1px solid var(--line);
     margin-bottom: 20px;
@@ -121,7 +114,8 @@
     border-top: 1px solid var(--line);
   }
   & .ob-service {
-    min-height: 66px;
+    min-height: 64px;
+    background: var(--surface);
   }
   & .ob-service + p {
     margin-top: 14px;
@@ -153,7 +147,8 @@
     display: grid;
     grid-template-columns: 140px minmax(0, 1fr) auto;
     gap: 14px;
-    padding: 16px 0;
+    padding: 16px;
+    background: var(--surface);
     align-items: center;
     font-size: 13px;
   }
@@ -193,7 +188,7 @@
     & .ob-event {
       grid-template-columns: minmax(0, 1fr);
       gap: 4px;
-      padding: 12px 0;
+      padding: 12px;
     }
     & .ob-actions {
       margin-left: -9px;
@@ -220,7 +215,7 @@
     & button.ob-columns {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 16px;
       gap: 8px;
-      padding: 14px 2px;
+      padding: 16px 12px;
     }
     & .ob-columns > svg {
       grid-area: 1/3/3/4;

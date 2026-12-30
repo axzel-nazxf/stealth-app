@@ -44,7 +44,7 @@ func (Services) Store(r *web.Request) *web.Response {
 		return web.Invalid("serviceName", nameMessage)
 	}
 	err = db.Transaction(r, func(ctx context.Context) error {
-		if _, err := model.Query[models.WorkspaceProject]().WhereEq("id", project.ID).LockForUpdate().First(ctx); err != nil {
+		if _, err := lockProject(ctx, project); err != nil {
 			return err
 		}
 		count, err := model.Query[models.WorkspaceService]().WhereEq("workspace_project_id", project.ID).Count(ctx)
@@ -54,7 +54,10 @@ func (Services) Store(r *web.Request) *web.Response {
 		if count >= 25 {
 			return errServiceCapacity
 		}
-		return model.Create(ctx, &models.WorkspaceService{WorkspaceProjectID: project.ID, Name: input.Name, Kind: input.Kind})
+		if err := model.Create(ctx, &models.WorkspaceService{WorkspaceProjectID: project.ID, Name: input.Name, Kind: input.Kind}); err != nil {
+			return err
+		}
+		return project.RecordChange(ctx)
 	})
 	switch {
 	case errors.Is(err, errServiceCapacity):
@@ -77,12 +80,21 @@ func (Services) Destroy(r *web.Request) *web.Response {
 	if err != nil || id < 1 {
 		return web.Abort(404)
 	}
-	deleted, err := model.Query[models.WorkspaceService]().WhereEq("id", id).WhereEq("workspace_project_id", project.ID).Delete(r)
+	err = db.Transaction(r, func(ctx context.Context) error {
+		if _, err := lockProject(ctx, project); err != nil {
+			return err
+		}
+		deleted, err := model.Query[models.WorkspaceService]().WhereEq("id", id).WhereEq("workspace_project_id", project.ID).Delete(ctx)
+		if err != nil {
+			return err
+		}
+		if deleted == 0 {
+			return &db.NotFoundError{}
+		}
+		return project.RecordChange(ctx)
+	})
 	if err != nil {
 		return web.Fail(err)
-	}
-	if deleted == 0 {
-		return web.Abort(404)
 	}
 	inertia.Flash(r, "notice", "Service definition removed.")
 	return web.RedirectRoute("projects.show", project.ID)

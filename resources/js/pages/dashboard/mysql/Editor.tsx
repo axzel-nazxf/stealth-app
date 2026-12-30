@@ -10,6 +10,7 @@ import {
 import type { Action } from './Tables';
 
 export function Editor({
+  managed = false,
   action,
   close,
   save,
@@ -19,6 +20,7 @@ export function Editor({
   busy,
   error,
 }: {
+  managed?: boolean;
   action: Action;
   close: () => void;
   save: (data: FormData, fields: Column[]) => void;
@@ -54,24 +56,33 @@ export function Editor({
                 placeholder="storefront"
               />
             </label>
-            <label>
-              MySQL preview
-              <select name="mode">
-                <option>Shared</option>
-                <option>Dedicated</option>
-              </select>
-            </label>
-            <label>
-              Initial data
-              <select name="initial">
-                <option>Empty database</option>
-                <option>Sample products</option>
-              </select>
-            </label>
-            <p>
-              Both modes use this browser only. Use sample data and keep
-              credentials out of the preview.
-            </p>
+            {managed ? (
+              <p>
+                Private database on shared MySQL. It starts empty and is
+                accessible from this dashboard.
+              </p>
+            ) : (
+              <>
+                <label>
+                  MySQL preview
+                  <select name="mode">
+                    <option>Shared</option>
+                    <option>Dedicated</option>
+                  </select>
+                </label>
+                <label>
+                  Initial data
+                  <select name="initial">
+                    <option>Empty database</option>
+                    <option>Sample products</option>
+                  </select>
+                </label>
+                <p>
+                  Both modes use this browser only. Use sample data and keep
+                  credentials out of the preview.
+                </p>
+              </>
+            )}
           </>
         )}
         {action === 'New table' && (
@@ -180,8 +191,9 @@ export function Editor({
         )}
         {action === 'Delete database' && (
           <p>
-            All tables and local backups will be removed. Linked services will
-            lose this reference.
+            {managed
+              ? 'This permanently removes the database, its tables and its private snapshots.'
+              : 'All tables and local backups will be removed. Linked services will lose this reference.'}
           </p>
         )}
         {action === 'Delete backup' && <p>Remove this snapshot permanently?</p>}
