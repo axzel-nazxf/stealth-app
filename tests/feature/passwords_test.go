@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/mailtest"
 
 	"app/database/factories"
+	"app/models"
 	"app/tests"
 )
 
@@ -81,4 +82,24 @@ func TestForgotPasswordThrottlesPerAddress(t *testing.T) {
 	client.From("/forgot-password").Post("/forgot-password", url.Values{
 		"email": {"blocked@example.com"},
 	}).AssertRedirectBackWithErrors("email")
+}
+
+func TestSignedInPasswordChangesRequireTheCurrentPassword(t *testing.T) {
+	c := tests.New(t)
+	owner := c.Create(factories.User)
+	admin := c.Create(factories.User, func(u *models.User) { u.Role = models.RoleAdmin })
+	const path = "/account/password"
+	form := url.Values{"current_password": {"wrong"}, "password": {"new-password"}, "password_confirmation": {"new-password"}}
+	c.Patch(path, form).AssertRedirect("/login")
+	c.ActingAs(&owner).From("/dashboard/settings").Patch(path, form).AssertInvalid("current_password")
+	form.Set("current_password", "password")
+	form.Set("password_confirmation", "mismatch")
+	c.ActingAs(&owner).From("/dashboard/settings").Patch(path, form).AssertInvalid("password")
+	form.Set("password_confirmation", "new-password")
+	c.ActingAs(&owner).Patch(path, form).AssertRedirect("/dashboard/settings")
+	c.Get("/dashboard/settings").AssertOK().AssertPropMissing("auth.password")
+	c.Post("/logout", url.Values{}).AssertRedirect("/login")
+	c.From("/login").Post("/login", url.Values{"email": {owner.Email}, "password": {"password"}}).AssertInvalid("email")
+	c.Post("/login", url.Values{"email": {owner.Email}, "password": {"new-password"}}).AssertAuthenticatedAs(&owner)
+	c.ActingAs(&admin).Patch(path, form).AssertRedirect("/admin/system-settings")
 }

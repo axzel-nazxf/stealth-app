@@ -109,9 +109,6 @@ func (Desk) Store(r *web.Request) *web.Response {
 
 	user := models.CurrentUser(r)
 	_, err = rate.Attempt(r, "support-ticket:"+strconv.FormatInt(user.ID, 10), rate.PerMinute(5))
-	if limited, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok {
-		return web.Fail(limited.On("subject", "Too many support requests. Try again in a minute."))
-	}
 	if err != nil {
 		return web.Fail(err)
 	}

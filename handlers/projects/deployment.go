@@ -17,14 +17,17 @@ import (
 type Deployment struct{}
 
 type DeploymentUpload struct {
-	Archive  *web.Upload `json:"archive"`
-	Revision int64       `json:"revision"`
-	SPA      bool        `json:"spa"`
+	Repository string      `json:"repository"`
+	Branch     string      `json:"branch"`
+	Folder     string      `json:"folder"`
+	Archive    *web.Upload `json:"archive"`
+	Revision   int64       `json:"revision"`
+	SPA        bool        `json:"spa"`
 }
 
 func (f *DeploymentUpload) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Archive, rule.Required, rule.File, rule.Max(hosting.MaxUploadBytes/1024)),
+		rule.Field(&f.Archive, rule.File, rule.Max(hosting.MaxUploadBytes/1024)),
 		rule.Field(&f.Revision, rule.Min(0)),
 	)
 }
@@ -55,12 +58,11 @@ func (Deployment) Store(r *web.Request) *web.Response {
 	default:
 		return web.Invalid("archive", "Hosting is busy. Try the upload again shortly.")
 	}
-	file, err := input.Archive.Open()
+	file, err := sourceArchive(r, input.Archive, input.Repository, input.Branch, input.Folder, false)
 	if err != nil {
-		return web.Fail(err)
+		return web.Invalid("archive", err.Error())
 	}
-	defer file.Close()
-	bundle, err := hosting.ReadBundle(file, input.Archive.Size)
+	bundle, err := hosting.ReadBundle(file, file.Size())
 	if err != nil {
 		return web.Invalid("archive", err.Error())
 	}

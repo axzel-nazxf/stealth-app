@@ -90,8 +90,11 @@
     color: var(--ink);
   }
   & .my-list {
-    margin-top: 28px;
-    border-top: 1px solid var(--line);
+    margin-top: 24px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
   }
   & .my-list button {
     width: 100%;
@@ -102,6 +105,9 @@
     border-bottom: 1px solid var(--line);
     min-height: 66px;
     border-radius: 0;
+  }
+  & .my-list button:last-child {
+    border-bottom: 0;
   }
   & .my-list span,
   & th span {
@@ -120,16 +126,6 @@
       monospace;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
-  }
-  & .my-empty {
-    border-block: 1px solid var(--line);
-    margin-top: 32px;
-    padding: 44px 0;
-  }
-  & .my-empty svg {
-    margin-bottom: 14px;
-    width: 22px;
-    height: 22px;
   }
   & .my-layout {
     display: grid;
@@ -317,5 +313,27 @@
     & .my-query .my-bar label {
       margin: 0;
     }
+  }
+}
+.sd main.my {
+  & .my-source {
+    display: inline-flex;
+    flex-wrap: wrap;
+    padding: 3px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    & button {
+      font-size: 13px;
+      padding: 7px 10px;
+      min-height: 36px;
+    }
+  }
+  & .sd-source-line {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  & > .my-bar h1 {
+    overflow-wrap: anywhere;
   }
 }

@@ -1,0 +1,279 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-stealth}
+      POSTGRES_USER: ${POSTGRES_USER:-stealth}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi di deploy/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${POSTGRES_USER:-stealth} -d ${POSTGRES_DB:-stealth}',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - stealth-internal
+
+  mysql:
+    image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+    restart: unless-stopped
+    user: mysql
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+    entrypoint: ['sh', '/start.sh']
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - mysql-socket:/run/mysqld
+      - ./scripts/start-mysql.sh:/start.sh:ro
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'mysql',
+          '--socket=/run/mysqld/mysql.sock',
+          '-umysql',
+          '-e',
+          'SELECT 1 FROM stealth.workspaces LIMIT 1',
+        ]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - stealth-internal
+
+  garage:
+    image: dxflrs/garage:v2.6.0
+    restart: unless-stopped
+    command: ['/garage', 'server', '--single-node']
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?GARAGE_RPC_SECRET wajib diisi di deploy/.env}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?GARAGE_ADMIN_TOKEN wajib diisi di deploy/.env}
+    volumes:
+      - garage-data:/var/lib/garage
+      - ./garage.toml:/etc/garage.toml:ro
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=stealth-edge'
+      # S3 API (presigned URLs + customer S3 clients) on s3.<domain>;
+      # Garage has no anonymous S3 access, so public buckets are served
+      # by its website endpoint as <bucket>.<domain> (one wildcard level,
+      # which Cloudflare's free Universal SSL certificate covers).
+      - 'traefik.http.routers.stealth-s3.rule=Host(`s3.nazxf.my.id`)'
+      - 'traefik.http.routers.stealth-s3.entrypoints=web'
+      - 'traefik.http.routers.stealth-s3.priority=100'
+      - 'traefik.http.routers.stealth-s3.service=stealth-s3'
+      - 'traefik.http.services.stealth-s3.loadbalancer.server.port=3900'
+      - 'traefik.http.routers.stealth-files.rule=HostRegexp(`^[a-z0-9-]+\.nazxf\.my\.id$$`)'
+      - 'traefik.http.routers.stealth-files.entrypoints=web'
+      - 'traefik.http.routers.stealth-files.priority=10'
+      - 'traefik.http.routers.stealth-files.service=stealth-files'
+      - 'traefik.http.services.stealth-files.loadbalancer.server.port=3902'
+    networks:
+      - stealth-edge
+      - stealth-internal
+
+  app:
+    build: .
+    image: stealth-app:local
+    restart: unless-stopped
+    env_file:
+      - deploy/.env
+    environment:
+      APP_ENV: production
+      APP_DEBUG: 'false'
+      APP_URL: ${APP_URL:-https://nazxf.my.id}
+      SESSION_SECURE_COOKIE: 'true'
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: '8000'
+      STEALTH_MYSQL_DIR: /run/private-mysql
+      SERVER_BODY_TIMEOUT: '600'
+      DATABASE_URL: postgres://${POSTGRES_USER:-stealth}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-stealth}
+      REDIS_URL: redis://redis:6379
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: database
+      INERTIA_SSR: 'true'
+      INERTIA_SSR_URL: http://ssr:13714
+      GARAGE_ADMIN_URL: http://garage:3903
+      STORAGE_INTERNAL_ENDPOINT: http://garage:3900
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-https://s3.nazxf.my.id}
+      STORAGE_WEB_HOST: ${STORAGE_WEB_HOST:-nazxf.my.id}
+      STORAGE_REGION: garage
+    volumes:
+      - mysql-socket:/run/private-mysql:ro
+      - app-storage:/app/storage
+      - ./deploy/runner-ca.crt:/etc/stealth-runner/ca.crt:ro
+    extra_hosts:
+      - 'host.docker.internal:172.30.0.1'
+    ports:
+      - '127.0.0.1:8000:8000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ssr:
+        condition: service_started
+      garage:
+        condition: service_started
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=stealth-edge'
+      - 'traefik.http.routers.stealth.rule=Host(`nazxf.my.id`)'
+      - 'traefik.http.routers.stealth.entrypoints=web'
+      - 'traefik.http.services.stealth.loadbalancer.server.port=8000'
+      # HTTPS: aktifkan resolver ACME (DNS-01 via Cloudflare) lalu tambahkan
+      # router websecure + tls.certresolver=lecert di sini. Lihat docs/traefik.md.
+    networks:
+      - stealth-edge
+      - stealth-internal
+
+  site-server:
+    profiles: [static-hosting]
+    build:
+      context: .
+      target: site-server
+    image: stealth-sites:local
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    env_file:
+      - path: deploy/site-reader.env
+        required: false
+    environment:
+      APP_URL: ${APP_URL:-https://nazxf.my.id}
+      STEALTH_SITES_URL: ${STEALTH_SITES_URL:-}
+      STEALTH_SITES_HOST_PREFIX: ${STEALTH_SITES_HOST_PREFIX:-}
+      STEALTH_APPLICATIONS_URL: ${STEALTH_APPLICATIONS_URL:-}
+      STEALTH_APPLICATIONS_HOST_PREFIX: ${STEALTH_APPLICATIONS_HOST_PREFIX:-}
+      STEALTH_RESERVED_SUBDOMAINS: ${STEALTH_RESERVED_SUBDOMAINS:-}
+      STEALTH_SITE_LISTEN: 0.0.0.0:8143
+    depends_on:
+      postgres:
+        condition: service_healthy
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=stealth-edge'
+      - 'traefik.http.routers.stealth-sites.rule=${STEALTH_SITES_ROUTER_RULE:-Host(`static-hosting.invalid`)}'
+      - 'traefik.http.routers.stealth-sites.entrypoints=web'
+      - 'traefik.http.routers.stealth-routes.entrypoints=web'
+      - 'traefik.http.routers.stealth-routes.rule=HostRegexp(`^route-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.cherome\.my\.id$$`)'
+      - 'traefik.http.routers.stealth-routes.service=stealth-sites'
+      - 'traefik.http.routers.stealth-named.entrypoints=web'
+      - 'traefik.http.routers.stealth-named.rule=HostRegexp(`^[a-z0-9-]+\.cherome\.my\.id$$`)'
+      - 'traefik.http.routers.stealth-named.priority=1'
+      - 'traefik.http.routers.stealth-named.service=stealth-sites'
+      - 'traefik.http.services.stealth-sites.loadbalancer.server.port=8143'
+    networks:
+      - stealth-edge
+      - stealth-internal
+
+  worker:
+    image: stealth-app:local
+    restart: unless-stopped
+    command: ['queue:work', '--sleep=1']
+    healthcheck:
+      disable: true
+    env_file:
+      - deploy/.env
+    environment:
+      APP_ENV: production
+      APP_DEBUG: 'false'
+      APP_URL: ${APP_URL:-https://nazxf.my.id}
+      DATABASE_URL: postgres://${POSTGRES_USER:-stealth}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-stealth}
+      REDIS_URL: redis://redis:6379
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: database
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-https://s3.nazxf.my.id}
+      STORAGE_WEB_HOST: ${STORAGE_WEB_HOST:-nazxf.my.id}
+      STORAGE_REGION: garage
+    volumes:
+      - app-storage:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - stealth-edge
+      - stealth-internal
+
+  ssr:
+    build:
+      context: .
+      target: ssr
+    image: stealth-ssr:local
+    restart: unless-stopped
+    networks:
+      - stealth-internal
+
+  traefik:
+    image: traefik:v3
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.file.filename=/etc/traefik/runtime.yml
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.aliasHeadersStrategy=delete
+      - --entrypoints.web.forwardedheaders.trustedips=${STEALTH_EDGE_TRUSTED_PROXIES:-127.0.0.1/32,172.30.0.1/32}
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.aliasHeadersStrategy=delete
+      - --log.level=INFO
+    ports:
+      - '${STEALTH_EDGE_BIND:-0.0.0.0}:80:80'
+      - '${STEALTH_EDGE_BIND:-0.0.0.0}:443:443'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./deploy/traefik-runtime.yml:/etc/traefik/runtime.yml:ro
+    depends_on:
+      - app
+      - garage
+    networks:
+      - stealth-edge
+
+volumes:
+  mysql-data:
+  mysql-socket:
+  pgdata:
+  redisdata:
+  app-storage:
+  garage-data:
+
+networks:
+  stealth-edge:
+    name: stealth-edge
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  stealth-internal:
+    name: stealth-internal
+    driver: bridge
+    internal: true

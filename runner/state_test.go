@@ -1,6 +1,10 @@
 package runner
 
-import "testing"
+import (
+	"io"
+	"strings"
+	"testing"
+)
 
 func TestHasRuntime(t *testing.T) {
 	tests := []struct {
@@ -45,5 +49,18 @@ func TestReleaseNetworkSubnetValidation(t *testing.T) {
 		if releaseSubnet(subnet) {
 			t.Errorf("releaseSubnet(%q) = true", subnet)
 		}
+	}
+}
+
+func TestRunnerOutputDrainsStreamAndKeepsOnlyTheFirst12KiB(t *testing.T) {
+	const limit = 12 << 10
+	var output cappedOutput
+	stream := io.LimitReader(strings.NewReader(strings.Repeat("x", 2*limit)), 2*limit)
+	n, err := io.Copy(&output, stream)
+	if err != nil || n != 2*limit {
+		t.Fatalf("drained %d bytes, error %v", n, err)
+	}
+	if len(output.String()) != limit {
+		t.Fatalf("kept %d bytes, want %d", len(output.String()), limit)
 	}
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { ArrowLeft, RefreshCw, Inbox, Plus } from 'lucide-react';
 import './support.css';
+import { ResourceStart } from '../WorkspaceTools';
 
 type Ticket = {
   key: string;
@@ -54,6 +55,7 @@ async function request<T>(
     body: JSON.stringify(body),
   });
   if (!response.ok) {
+    const wait = Number(response.headers.get('Retry-After'));
     const reasons: Record<number, string> = {
       401: 'Sign in again to continue.',
       403: 'Check your session and reload the dashboard.',
@@ -61,7 +63,10 @@ async function request<T>(
       409: 'This conversation changed. Refresh before replying.',
       413: 'This message is too large. Try a shorter message.',
       422: 'Check the fields and remove any credentials.',
-      429: 'Support is busy. Try again shortly.',
+      429:
+        Number.isSafeInteger(wait) && wait > 0
+          ? `Too many support requests. Try again in ${wait} ${wait === 1 ? 'second' : 'seconds'}.`
+          : 'Too many support requests. Try again in a minute.',
     };
     throw new Error(
       reasons[response.status] ?? 'Support unavailable. Try again.',
@@ -192,6 +197,7 @@ export default function Support({
             disabled={busy}
             onClick={() => open('new')}
           >
+            <Plus aria-hidden="true" />
             New ticket
           </button>
         )}
@@ -209,44 +215,59 @@ export default function Support({
       {error && <p role="alert">{error}</p>}
       {!selected ? (
         <section className="sd-panel sp-inbox" aria-label="Ticket inbox">
-          <div className="sp-tools">
-            <label>
-              Search tickets
-              <input
-                type="search"
-                value={query}
-                placeholder="Subject, ID, workspace"
-                onChange={(e) => search(e.target.value)}
-              />
-            </label>
-            <label>
-              Status
-              <select value={status} onChange={(e) => filter(e.target.value)}>
-                <option value="">All statuses</option>
-                <option>Open</option>
-                <option>Awaiting customer</option>
-                <option>Resolved</option>
-              </select>
-            </label>
-            <label>
-              Sort by
-              <select value={sort} onChange={(e) => order(e.target.value)}>
-                <option value="Recent">Newest first</option>
-                <option>Oldest first</option>
-              </select>
-            </label>
-          </div>
-          {!results.length && !busy && !error && (
-            <div className="sp-empty">
-              <h2>{items.length ? 'No matching tickets' : 'No tickets yet'}</h2>
-              <p>
-                {items.length
-                  ? 'Try another search or status.'
-                  : admin
-                    ? 'New customer requests will appear here.'
-                    : 'Open a ticket for help with a deployment, billing or another workspace issue.'}
-              </p>
+          {items.length > 0 && (
+            <div className="sp-tools">
+              <label>
+                Search tickets
+                <input
+                  type="search"
+                  value={query}
+                  placeholder="Subject, ID, workspace"
+                  onChange={(e) => search(e.target.value)}
+                />
+              </label>
+              <label>
+                Status
+                <select value={status} onChange={(e) => filter(e.target.value)}>
+                  <option value="">All statuses</option>
+                  <option>Open</option>
+                  <option>Awaiting customer</option>
+                  <option>Resolved</option>
+                </select>
+              </label>
+              <label>
+                Sort by
+                <select value={sort} onChange={(e) => order(e.target.value)}>
+                  <option value="Recent">Newest first</option>
+                  <option>Oldest first</option>
+                </select>
+              </label>
             </div>
+          )}
+          {!results.length && !busy && !error && (
+            <ResourceStart
+              icon={Inbox}
+              title={items.length ? 'No matching tickets' : 'No tickets yet'}
+              action={
+                items.length ? (
+                  <button
+                    className="sd-border"
+                    onClick={() => {
+                      filter('');
+                      search('');
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                ) : undefined
+              }
+            >
+              {items.length
+                ? 'Try a different subject or status.'
+                : admin
+                  ? 'New customer requests will appear here.'
+                  : 'Open a ticket for help with a deployment, billing or another workspace issue.'}
+            </ResourceStart>
           )}
           {results.slice(0, limit).map((t) => (
             <button

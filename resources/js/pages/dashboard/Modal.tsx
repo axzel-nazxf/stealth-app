@@ -33,12 +33,14 @@ export function useDialogFocus(ref: RefObject<HTMLDialogElement | null>) {
 }
 export function Modal({
   title,
+  heading,
   close,
   children,
   className,
   variant = 'dialog',
 }: {
   title: string;
+  heading?: ReactNode;
   close: () => void;
   children: ReactNode;
   className?: string;
@@ -62,7 +64,7 @@ export function Modal({
     >
       <div className="sd-modal">
         <div className="sd-line">
-          <h2>{title}</h2>
+          {heading ?? <h2>{title}</h2>}
           <button type="button" aria-label="Close" onClick={close}>
             <X />
           </button>

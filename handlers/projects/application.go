@@ -3,11 +3,10 @@ package projects
 import (
 	"context"
 	"errors"
-	"os"
+	"net/http"
 	"strconv"
 
 	"github.com/google/uuid"
-	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/inertia"
 	"go.laravel.com/model"
@@ -16,7 +15,6 @@ import (
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/hosting"
 	"app/models"
 	"app/runner"
 )
@@ -27,13 +25,16 @@ type ApplicationRollback struct{}
 var errApplicationLimit = errors.New("Your workspace has two backend projects. Delete a backend project to free a slot.")
 
 type ApplicationUpload struct {
-	Archive  *web.Upload `json:"archive"`
-	Revision int64       `json:"revision"`
+	Repository string      `json:"repository"`
+	Branch     string      `json:"branch"`
+	Folder     string      `json:"folder"`
+	Archive    *web.Upload `json:"archive"`
+	Revision   int64       `json:"revision"`
 }
 
 func (f *ApplicationUpload) Rules() validation.Rules {
 	return validation.For(f,
-		rule.Field(&f.Archive, rule.Required, rule.File, rule.Max(runner.MaxArchive/1024)),
+		rule.Field(&f.Archive, rule.File, rule.Max(runner.MaxArchive/1024)),
 		rule.Field(&f.Revision, rule.Min(0)),
 	)
 }
@@ -53,22 +54,12 @@ type applicationView struct {
 	runner.Status
 }
 
-func applicationConfig(ctx context.Context) (runner.Client, hosting.Origin, error) {
-	dashboard := config.From(ctx).App.URL
-	client, err := runner.Connect(os.Getenv("STEALTH_RUNNER_URL"), os.Getenv("STEALTH_RUNNER_TOKEN"), dashboard, os.Getenv("STEALTH_RUNNER_CA_FILE"))
-	if err != nil {
-		return client, hosting.Origin{}, err
-	}
-	origin, err := hosting.ParsePrefixedOrigin(os.Getenv("STEALTH_APPLICATIONS_URL"), dashboard, os.Getenv("STEALTH_APPLICATIONS_HOST_PREFIX"))
-	return client, origin, err
-}
-
 func applicationViewFor(ctx context.Context, projectID int64) (applicationView, error) {
 	key, err := applicationKey(ctx, projectID)
 	if err != nil {
 		return applicationView{}, err
 	}
-	client, origin, err := applicationConfig(ctx)
+	client, origin, err := runner.Configured(ctx)
 	if err != nil {
 		return applicationView{Unavailable: key != ""}, nil
 	}
@@ -88,7 +79,7 @@ func (Application) Store(r *web.Request) *web.Response {
 	if response != nil {
 		return response
 	}
-	client, _, err := applicationConfig(r)
+	client, _, err := runner.Configured(r)
 	if err != nil {
 		return web.Invalid("archive", "Backend hosting is unavailable.")
 	}
@@ -99,11 +90,13 @@ func (Application) Store(r *web.Request) *web.Response {
 	if response := limitApplicationChanges(r, project.UserID, "archive"); response != nil {
 		return response
 	}
-	archive, err := input.Archive.Open()
+	archive, err := sourceArchive(r, input.Archive, input.Repository, input.Branch, input.Folder, true)
 	if err != nil {
-		return web.Fail(err)
+		return web.Invalid("archive", err.Error())
 	}
-	defer archive.Close()
+	if _, err := runner.ReadSource(archive, archive.Size()); err != nil {
+		return web.Invalid("archive", err.Error())
+	}
 	// The key survives a lost HTTP response, so project deletion can still find the workload.
 	if err := db.Transaction(r, func(ctx context.Context) error {
 		if _, err := model.Query[models.User]().LockForUpdate().Find(ctx, project.UserID); err != nil {
@@ -132,7 +125,7 @@ JOIN workspace_projects AS projects ON projects.id = applications.workspace_proj
 		}
 		return web.Fail(err)
 	}
-	err = changeApplication(r, project, func(ctx context.Context, key string) error {
+	err = changeApplication(r, project, client, func(ctx context.Context, key string) error {
 		return client.Deploy(ctx, key, input.Revision, archive)
 	})
 	return applicationResponse(r, project.ID, "archive", "Application deployed.", err)
@@ -143,7 +136,7 @@ func (ApplicationRollback) Store(r *web.Request) *web.Response {
 	if response != nil {
 		return response
 	}
-	client, _, err := applicationConfig(r)
+	client, _, err := runner.Configured(r)
 	if err != nil {
 		return web.Invalid("revision", "Backend hosting is unavailable.")
 	}
@@ -154,7 +147,7 @@ func (ApplicationRollback) Store(r *web.Request) *web.Response {
 	if response := limitApplicationChanges(r, project.UserID, "revision"); response != nil {
 		return response
 	}
-	err = changeApplication(r, project, func(ctx context.Context, key string) error {
+	err = changeApplication(r, project, client, func(ctx context.Context, key string) error {
 		return client.Rollback(ctx, key, input.Revision)
 	})
 	return applicationResponse(r, project.ID, "revision", "Application rolled back.", err)
@@ -171,8 +164,9 @@ func limitApplicationChanges(r *web.Request, userID int64, field string) *web.Re
 	return nil
 }
 
-func changeApplication(ctx context.Context, project models.WorkspaceProject, change func(context.Context, string) error) error {
-	return db.Transaction(ctx, func(ctx context.Context) error {
+func changeApplication(ctx context.Context, project models.WorkspaceProject, client runner.Client, change func(context.Context, string) error) error {
+	var rejection error
+	err := db.Transaction(ctx, func(ctx context.Context) error {
 		if _, err := lockProject(ctx, project); err != nil {
 			return err
 		}
@@ -183,8 +177,28 @@ func changeApplication(ctx context.Context, project models.WorkspaceProject, cha
 		if key == "" {
 			return runner.ErrUnavailable
 		}
-		return change(ctx, key)
+		if err := change(ctx, key); err != nil {
+			rejected, ok := errors.AsType[*runner.Rejected](err)
+			if !ok || rejected.Status != http.StatusServiceUnavailable {
+				return err
+			}
+			// Preserve the key after transport failures or when the runner still has state.
+			status, lookupErr := client.Show(ctx, key)
+			if lookupErr != nil || status != (runner.Status{}) {
+				return err
+			}
+			if _, deleteErr := db.Table("workspace_applications").WhereEq("workspace_project_id", project.ID).WhereEq("application_key", key).Delete(ctx); deleteErr != nil {
+				return deleteErr
+			}
+			rejection = err
+			return nil
+		}
+		return project.RecordChange(ctx)
 	})
+	if err != nil {
+		return err
+	}
+	return rejection
 }
 
 func removeApplication(ctx context.Context, projectID int64) error {
@@ -192,7 +206,7 @@ func removeApplication(ctx context.Context, projectID int64) error {
 	if err != nil || key == "" {
 		return err
 	}
-	client, _, err := applicationConfig(ctx)
+	client, _, err := runner.Configured(ctx)
 	if err != nil {
 		return runner.ErrUnavailable
 	}
@@ -203,11 +217,10 @@ func applicationKey(ctx context.Context, projectID int64) (string, error) {
 	return db.SelectOne[string](ctx, "SELECT COALESCE((SELECT application_key FROM workspace_applications WHERE workspace_project_id = ?), '')", projectID)
 }
 
-func lockProject(ctx context.Context, project models.WorkspaceProject) (models.WorkspaceProject, error) {
-	return model.Query[models.WorkspaceProject]().WhereEq("user_id", project.UserID).LockForUpdate().Find(ctx, project.ID)
-}
-
 func applicationResponse(r *web.Request, projectID int64, field, notice string, err error) *web.Response {
+	if rejected, ok := errors.AsType[*runner.Rejected](err); ok && rejected.Status == http.StatusConflict {
+		return web.Invalid("revision", rejected.Message)
+	}
 	if message := applicationError(err); message != "" {
 		return web.Invalid(field, message)
 	}

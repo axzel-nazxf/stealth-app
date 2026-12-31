@@ -1,70 +1,176 @@
-import { Form, Link, usePage } from '@inertiajs/react';
+import { ProjectAddress, type Subdomain } from './ProjectAddress';
 import {
+  ProjectArchitecture,
+  serviceIcons,
+  type ArchitectureLayout,
+} from './ProjectArchitecture';
+import { Form, Link, router, usePage } from '@inertiajs/react';
+import {
+  LayoutGrid,
+  List,
+  Clock3,
   ArrowLeft,
   Boxes,
+  Pencil,
+  Trash2,
+  ArrowUpRight,
+  Layers3,
   Plus,
   ChevronRight,
   Server,
-  Database,
   Globe,
-  Code,
-  Workflow,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ResourceStrip, type Usage } from './WorkspaceInsights';
 import { Modal } from './Modal';
 import {
   ApplicationDeployment,
   type ApplicationHosting,
 } from './ApplicationDeployment';
 import { SiteDeployment, type Hosting } from './SiteDeployment';
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from '@/components/ui/table';
+import { ProjectGraphic, Filter } from './WorkspaceTools';
 import './workspace-projects.css';
 
 type Project = { id: number; name: string; revision: number };
-type Service = { id: number; name: string; kind: string };
+export type ProjectSummary = Project & {
+  updatedAt: string;
+  serviceCount: number;
+  publishedAt: string | null;
+  backendProjectId: number | null;
+};
+export type Service = { id: number; name: string; kind: string };
+type Filters = { q: string; sort: string; state: string };
 export type Workspace = {
-  projects?: Project[] | null;
+  usage?: Usage;
+  filters?: Filters;
+  projects?: ProjectSummary[] | null;
   page?: number;
   lastPage?: number;
   project?: Project;
   services?: Service[] | null;
+  architecture?: ArchitectureLayout;
   hosting?: Hosting;
   application?: ApplicationHosting;
+  subdomain?: Subdomain | null;
 };
 
 const serviceKinds = ['Web app', 'API', 'Worker', 'Static site', 'MySQL'];
 const projectPath = (project: Pick<Project, 'id'>) =>
   `/dashboard/projects/${project.id}`;
 
-const serviceIcons: Record<string, typeof Server> = {
-  'Web app': Globe,
-  API: Code,
-  Worker: Workflow,
-  'Static site': Globe,
-  MySQL: Database,
-};
+export function ProjectRows({ projects }: { projects: ProjectSummary[] }) {
+  return (
+    <Table className="sp-project-table" aria-label="Projects">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Project</TableHead>
+          <TableHead>Services</TableHead>
+          <TableHead>Static site</TableHead>
+          <TableHead>Backend</TableHead>
+          <TableHead>
+            <span className="sr-only">Open</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {projects.map((project) => (
+          <TableRow key={project.id}>
+            <TableCell>
+              <Link
+                href={projectPath(project)}
+                className="sp-project-link"
+                aria-label={project.name}
+              >
+                <span className="sd-resource-icon">
+                  <Boxes aria-hidden="true" />
+                </span>
+                <span>
+                  {project.name}
+                  <code>#{project.id}</code>
+                </span>
+              </Link>
+            </TableCell>
+            <TableCell>
+              <span className="sp-mobile-label">Services</span>
+              {project.serviceCount}
+            </TableCell>
+            <TableCell>
+              <span className="sp-mobile-label">Static site</span>
+              <span className="sd-state" data-live={!!project.publishedAt}>
+                {project.publishedAt ? 'Published' : 'Unpublished'}
+              </span>
+            </TableCell>
+            <TableCell>
+              <span className="sp-mobile-label">Backend</span>
+              {project.backendProjectId ? 'Configured' : 'None'}
+            </TableCell>
+            <TableCell>
+              <ChevronRight aria-hidden="true" />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
 
-export function ProjectRows({
-  projects,
+export function FeaturedProject({
+  project,
+  services,
 }: {
-  projects: Pick<Project, 'id' | 'name'>[];
+  project: ProjectSummary;
+  services: Service[];
 }) {
   return (
-    <ul className="sp-list">
-      {projects.map((project) => (
-        <li key={project.id}>
-          <Link
-            href={projectPath(project)}
-            className="sp-project-link"
-            aria-label={project.name}
-          >
-            <Boxes aria-hidden="true" />
-            <span>{project.name}</span>
-            <code>#{project.id}</code>
-            <ChevronRight aria-hidden="true" />
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <section className="sd-panel sp-featured">
+      <div className="sd-panel-head">
+        <h2>Latest project</h2>
+        <code>#{project.id}</code>
+      </div>
+      <ProjectGraphic />
+      <Link href={projectPath(project)} className="sp-feature-link">
+        <Boxes aria-hidden="true" />
+        {project.name}
+        <ArrowUpRight aria-hidden="true" />
+      </Link>
+      <div className="sp-map">
+        {services.length ? (
+          services.map((service) => {
+            const Icon = serviceIcons[service.kind] ?? Server;
+            return (
+              <div key={service.id}>
+                <Icon aria-hidden="true" />
+                <span>
+                  {service.name}
+                  <small>{service.kind}</small>
+                </span>
+              </div>
+            );
+          })
+        ) : (
+          <p>No services defined. Open this project to add one.</p>
+        )}
+      </div>
+      <div className="sd-panel-footer">
+        <span className="sd-state" data-live={!!project.publishedAt}>
+          {project.publishedAt
+            ? 'Static site published'
+            : 'Static site unpublished'}
+        </span>
+        <span>
+          {project.serviceCount}{' '}
+          {project.serviceCount === 1 ? 'service' : 'services'}
+        </span>
+      </div>
+    </section>
   );
 }
 
@@ -106,53 +212,236 @@ function ProjectList({
   projects,
   page,
   lastPage,
+  usage,
+  filters,
 }: {
-  projects: Project[];
+  projects: ProjectSummary[];
   page: number;
   lastPage: number;
+  usage?: Usage;
+  filters: Filters;
 }) {
   const [create, setCreate] = useState(false);
+  const [query, change] = useState(filters.q);
+  const [grid, setGrid] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const first = !usage?.projects && !filters.q && !filters.state && page === 1;
+  const search = (update: Partial<Filters>) => {
+    const params = { ...filters, q: query, ...update };
+    router.get(
+      '/dashboard',
+      Object.fromEntries(Object.entries(params).filter(([, value]) => value)),
+      {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true,
+        onStart: () => setBusy(true),
+        onFinish: () => setBusy(false),
+      },
+    );
+  };
+  useEffect(() => {
+    if (query.trim() === filters.q) return;
+    const timer = setTimeout(() => search({ q: query.trim() }), 300);
+    return () => clearTimeout(timer);
+  }, [query, filters.q, filters.state, filters.sort]);
+  const pageURL = (n: number) =>
+    '/dashboard?' +
+    new URLSearchParams({ ...filters, page: String(n) }).toString();
+  useEffect(() => {
+    try {
+      setGrid(sessionStorage.getItem('stealth:project-view') !== 'list');
+    } catch {}
+  }, []);
+  function switchView(next: boolean) {
+    setGrid(next);
+    try {
+      sessionStorage.setItem('stealth:project-view', next ? 'grid' : 'list');
+    } catch {}
+  }
+  const createButton = (
+    <button className="sd-primary" onClick={() => setCreate(true)}>
+      <Plus aria-hidden="true" /> New project
+    </button>
+  );
   return (
     <>
       <div className="sd-page-heading">
         <div>
           <h1>Projects</h1>
-          <p>Manage projects in your personal workspace.</p>
+          {!first && <p>Open a project to manage hosting and services.</p>}
         </div>
-        <button className="sd-primary" onClick={() => setCreate(true)}>
-          <Plus aria-hidden="true" /> New project
-        </button>
+        {!first && createButton}
       </div>
-      <section className="sd-panel" aria-label="Workspace projects">
-        {projects.length ? (
-          <ProjectRows projects={projects} />
-        ) : (
-          <div className="sp-empty-projects">
-            <Boxes aria-hidden="true" />
-            <h2>
-              {page === 1 ? 'Your first project' : 'No projects on this page'}
-            </h2>
-            {page === 1 ? (
+      {!first && <ResourceStrip usage={usage} />}
+      <section
+        className={first ? 'sd-panel wi-welcome' : 'wi-directory'}
+        aria-label="Workspace projects"
+      >
+        {first ? (
+          <div className="sp-start">
+            <div>
+              <span className="wi-kicker">
+                <Layers3 />
+                Personal workspace
+              </span>
+              <h2>Create your first project</h2>
               <p>
-                Choose New project to publish a site or define your services.
+                Give your site or backend a home. Each project keeps its
+                deployments and services together.
               </p>
-            ) : (
-              <Link href="/dashboard">Back to the first page</Link>
-            )}
+              {createButton}
+            </div>
+            <ProjectGraphic />
           </div>
+        ) : (
+          <>
+            <div className="wi-toolbar">
+              <Filter
+                query={query}
+                change={(s) => change(s.slice(0, 80))}
+                label="Search by name or ID"
+              />
+              <select
+                aria-label="Filter projects"
+                value={filters.state}
+                onChange={(e) => search({ state: e.target.value })}
+              >
+                <option value="">All projects</option>
+                <option value="published">Published sites</option>
+                <option value="backend">With backend</option>
+                <option value="draft">No hosting</option>
+              </select>
+              <select
+                aria-label="Sort projects"
+                value={filters.sort}
+                onChange={(e) => search({ sort: e.target.value })}
+              >
+                <option value="">Newest first</option>
+                <option value="updated">Last updated</option>
+                <option value="name">Name A–Z</option>
+              </select>
+              <div className="sd-segment">
+                <button
+                  aria-label="Grid view"
+                  title="Grid view"
+                  aria-pressed={grid}
+                  onClick={() => switchView(true)}
+                >
+                  <LayoutGrid />
+                </button>
+                <button
+                  aria-label="List view"
+                  title="List view"
+                  aria-pressed={!grid}
+                  onClick={() => switchView(false)}
+                >
+                  <List />
+                </button>
+              </div>
+            </div>
+            <div aria-busy={busy}>
+              {projects.length ? (
+                grid ? (
+                  <div className="wi-projects">
+                    {projects.map((p) => (
+                      <Link
+                        className="wi-tile"
+                        href={projectPath(p)}
+                        key={p.id}
+                        aria-label={p.name}
+                      >
+                        <div className="wi-tile-cover" data-shade={p.id % 4}>
+                          <ProjectGraphic />
+                          <span>#{p.id}</span>
+                          <ArrowUpRight />
+                        </div>
+                        <div className="wi-tile-body">
+                          <h2>{p.name}</h2>
+                          <div className="wi-flags">
+                            <span
+                              className="sd-state"
+                              data-live={Boolean(p.publishedAt)}
+                            >
+                              {p.publishedAt ? 'Published' : 'Unpublished'}
+                            </span>
+                            <span>
+                              {p.serviceCount}{' '}
+                              {p.serviceCount === 1 ? 'service' : 'services'}
+                            </span>
+                          </div>
+                          <div className="wi-tile-time">
+                            <Clock3 />
+                            Updated{' '}
+                            {new Date(p.updatedAt).toISOString().slice(0, 10)}
+                          </div>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="sd-panel">
+                    <ProjectRows projects={projects} />
+                  </div>
+                )
+              ) : (
+                <div role="status" className="sd-panel sp-empty-projects">
+                  <h2>No matching projects</h2>
+                  <button
+                    className="sd-border"
+                    onClick={() => {
+                      change('');
+                      search({ q: '', state: '', sort: '' });
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
         )}
         {(page > 1 || page < lastPage) && (
           <nav className="sp-pages" aria-label="Project pages">
-            {page > 1 && (
-              <Link href={`/dashboard?page=${page - 1}`}>Previous</Link>
-            )}
+            {page > 1 && <Link href={pageURL(page - 1)}>Previous</Link>}
             <span>Page {page}</span>
-            {page < lastPage && (
-              <Link href={`/dashboard?page=${page + 1}`}>Next</Link>
-            )}
+            {page < lastPage && <Link href={pageURL(page + 1)}>Next</Link>}
           </nav>
         )}
       </section>
+      {first && (
+        <div className="sp-guide">
+          <h2>What you can do in a project</h2>
+          <ul>
+            <li>
+              <Globe aria-hidden="true" />
+              <div>
+                <b>Publish a static site</b>
+                <p>
+                  Choose a public GitHub branch or upload a built ZIP with
+                  index.html.
+                </p>
+              </div>
+            </li>
+            <li>
+              <Server aria-hidden="true" />
+              <div>
+                <b>Deploy a backend</b>
+                <p>Run an HTTP service with the Node.js standard library.</p>
+              </div>
+            </li>
+            <li>
+              <Layers3 aria-hidden="true" />
+              <div>
+                <b>Organize services</b>
+                <p>
+                  List the apps, workers and databases that belong together.
+                </p>
+              </div>
+            </li>
+          </ul>
+        </div>
+      )}
       {create && (
         <Modal title="New project" close={() => setCreate(false)}>
           <Form
@@ -183,13 +472,17 @@ function ProjectList({
 function ProjectDetails({
   project,
   services,
+  architecture,
   hosting,
   application,
+  subdomain,
 }: {
   project: Project;
   services: Service[];
+  architecture?: ArchitectureLayout;
   hosting?: Hosting;
   application?: ApplicationHosting;
+  subdomain?: Subdomain | null;
 }) {
   const [dialog, setDialog] = useState<'rename' | 'delete' | 'service'>();
   const [removal, setRemoval] = useState<Service>();
@@ -206,51 +499,40 @@ function ProjectDetails({
           <p className="sp-project-id">Project #{project.id}</p>
         </div>
         <button className="sd-border" onClick={() => setDialog('rename')}>
+          <Pencil aria-hidden="true" />
           Rename project
         </button>
       </div>
-      {hosting && <SiteDeployment projectPath={path} hosting={hosting} />}
-      {application && (
-        <ApplicationDeployment projectPath={path} application={application} />
-      )}
-      <section className="sd-panel" aria-labelledby="sp-services">
-        <div className="sd-panel-head">
-          <h2 id="sp-services">Service definitions</h2>
-          <button className="sd-primary" onClick={() => setDialog('service')}>
-            <Plus aria-hidden="true" /> Add service
-          </button>
-        </div>
-        <p className="sp-description">
-          Keep track of the services that belong to this project.
-        </p>
-        {services.length > 0 && (
-          <ul className="sp-list">
-            {services.map((service) => {
-              const Icon = serviceIcons[service.kind] ?? Server;
-              return (
-                <li className="sp-service" key={service.id}>
-                  <Icon aria-hidden="true" />
-                  <div>
-                    <span>{service.name}</span>
-                    <small>{service.kind}</small>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setRemoval(service)}
-                    aria-label={'Remove ' + service.name}
-                  >
-                    Remove
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+      <ProjectArchitecture
+        path={path}
+        revision={project.revision}
+        services={services}
+        layout={architecture}
+        addService={() => setDialog('service')}
+        removeService={setRemoval}
+      />
+      <div className="sp-hosting-grid">
+        {hosting && <SiteDeployment projectPath={path} hosting={hosting} />}
+        {application && (
+          <ApplicationDeployment projectPath={path} application={application} />
         )}
-      </section>
+      </div>
+      {subdomain && (
+        <ProjectAddress
+          address={subdomain}
+          projectName={project.name}
+          revision={project.revision}
+          path={path}
+          published={Boolean(hosting?.url)}
+          running={Boolean(application?.running)}
+          backendEnabled={Boolean(application?.enabled)}
+        />
+      )}
       <button
         className="sd-danger sp-delete"
         onClick={() => setDialog('delete')}
       >
+        <Trash2 aria-hidden="true" />
         Delete project
       </button>
       {dialog === 'rename' && (
@@ -271,7 +553,7 @@ function ProjectDetails({
                 <button
                   className="sd-primary"
                   type="submit"
-                  disabled={processing}
+                  disabled={processing || Boolean(errors.revision)}
                 >
                   Save name
                 </button>
@@ -297,7 +579,7 @@ function ProjectDetails({
                 <button
                   className="sd-danger"
                   type="submit"
-                  disabled={processing}
+                  disabled={processing || Boolean(errors.revision)}
                 >
                   Confirm project deletion
                 </button>
@@ -376,12 +658,16 @@ function ProjectDetails({
 
 export function WorkspaceProjects({
   projects,
+  usage,
+  filters = { q: '', state: '', sort: '' },
   page = 1,
   lastPage = 1,
   project,
   services,
+  architecture,
   hosting,
   application,
+  subdomain,
 }: Workspace) {
   const flash = usePage().flash;
   return (
@@ -396,11 +682,15 @@ export function WorkspaceProjects({
           key={project.id}
           project={project}
           services={services ?? []}
+          architecture={architecture}
           hosting={hosting}
           application={application}
+          subdomain={subdomain}
         />
       ) : (
         <ProjectList
+          usage={usage}
+          filters={filters}
           projects={projects ?? []}
           page={page}
           lastPage={lastPage}

@@ -119,3 +119,8 @@ func validPath(name string) bool {
 	}
 	return true
 }
+
+// SiteAsset restricts repository imports to supported public files in the selected folder.
+func SiteAsset(name string) bool {
+	return validPath(name) && mediaTypes[strings.ToLower(path.Ext(name))] != ""
+}

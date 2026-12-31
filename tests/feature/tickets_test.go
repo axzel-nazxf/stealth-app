@@ -46,6 +46,12 @@ func TestSupportTicketsPersistAndStayScoped(t *testing.T) {
 		"subject": "Access", "topic": "Account", "message": "token=example",
 	}).AssertStatus(422)
 
+	c.ActingAs(&admin).Get("/admin/admin-activity").AssertOK().AssertPropCount("supportActions", 1).
+		AssertProp("supportActions.0.action", "Reply").AssertPropMissing("supportActions.0.text")
+	c.ActingAs(&owner).Get("/admin/admin-activity").AssertForbidden()
+	c.ActingAs(&owner).Get("/dashboard/notifications").AssertOK().AssertPropCount("supportActions", 1).
+		AssertProp("supportActions.0.ticketId", ticket.ID).AssertProp("supportActions.0.action", "Reply").AssertPropMissing("supportActions.0.text")
+	c.ActingAs(&other).Get("/dashboard/notifications").AssertOK().AssertPropCount("supportActions", 0)
 	_ = created
 }
 
@@ -61,4 +67,15 @@ func TestAdminInboxKeepsEachCustomersHistorySeparate(t *testing.T) {
 	c.ActingAs(&admin).GetJSON("/admin/tickets").AssertOK().
 		AssertJSONPath("0.customer", "Taylor").AssertJSONPath("0.history.0.text", "Question from Taylor").
 		AssertJSONPath("1.customer", "Alex").AssertJSONPath("1.history.0.text", "Question from Alex")
+}
+
+func TestSupportRateLimitExplainsWhenToRetry(t *testing.T) {
+	c := tests.New(t)
+	customer := c.Create(factories.User)
+	input := map[string]string{"subject": "Site traffic", "topic": "Networking", "message": "Where can I see my usage?"}
+	for range 5 {
+		c.ActingAs(&customer).PostJSON("/dashboard/tickets", input).AssertOK()
+	}
+	c.ActingAs(&customer).PostJSON("/dashboard/tickets", input).AssertStatus(429).AssertHeaderPresent("Retry-After")
+	c.ActingAs(&customer).GetJSON("/dashboard/tickets").AssertOK().AssertJSONCount("", 5)
 }

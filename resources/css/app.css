@@ -196,3 +196,8 @@
     @apply font-sans;
   }
 }
+
+html:has(.sd dialog[open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}

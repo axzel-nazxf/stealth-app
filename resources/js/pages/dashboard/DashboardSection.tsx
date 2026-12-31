@@ -1,13 +1,38 @@
+import {
+  AccountCard,
+  ResourceStrip,
+  RecentChanges,
+  type Usage,
+  type Week,
+} from './WorkspaceInsights';
+import { DomainChecks, type DomainCheck } from './DomainChecks';
+import { AccountPassword } from './AccountPassword';
 import { Link } from '@inertiajs/react';
-import { lazy, Suspense } from 'react';
-import { ProjectRows } from './WorkspaceProjects';
+import { lazy, Suspense, useState, useEffect } from 'react';
+import {
+  FeaturedProject,
+  ProjectRows,
+  type Service,
+  type ProjectSummary,
+} from './WorkspaceProjects';
+import {
+  BackendPanel,
+  WorkspaceUpdates,
+  type Backend,
+  type RunnerSummary,
+} from './Runtime';
+import { AdminOperations, CostEstimate } from './Operations';
+import { Filter, ResourceStart } from './WorkspaceTools';
 import {
   ArrowRight,
   ExternalLink,
   Activity,
   Globe,
   Rocket,
-  LifeBuoy,
+  ChevronRight,
+  Monitor,
+  Database,
+  Boxes,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -30,8 +55,28 @@ type PublishedSite = {
 
 export type SectionData = {
   section: Section;
+  usage?: Usage;
+  platformWeek?: Week;
+  openTickets?: number;
   sectionDetail: string;
-  recentProjects?: { id: number; name: string }[] | null;
+  recentProjects?: ProjectSummary[] | null;
+  featuredServices?: Service[] | null;
+  supportActions?:
+    { ticketId: number; action: string; createdAt: string }[] | null;
+  backends?: Backend[];
+  runnerCheckedAt?: string;
+  runnerSummary?: RunnerSummary;
+  workspaceEvents?:
+    | {
+        resourceId: number;
+        projectId: number;
+        name: string;
+        action: string;
+        occurredAt: string;
+      }[]
+    | null;
+  domainTargets?: ProjectSummary[] | null;
+  domainChecks?: DomainCheck[] | null;
   publishedSites?: PublishedSite[] | null;
   sitePages?: { previous: string; next: string };
   adminMetrics?: {
@@ -39,6 +84,14 @@ export type SectionData = {
     projects: number;
     publishedSites: number;
     backendApplications: number;
+    mysql: {
+      version: string;
+      databases: number;
+      capacity: number;
+      bytes: number;
+    } | null;
+    storageBytes: number;
+    storageLimit: number;
   };
   adminCustomers?: {
     id: number;
@@ -68,7 +121,18 @@ const date = new Intl.DateTimeFormat('en', {
 export function DashboardSection({
   section,
   sectionDetail,
+  usage,
+  platformWeek,
+  openTickets,
   recentProjects,
+  featuredServices,
+  supportActions,
+  backends,
+  runnerCheckedAt,
+  runnerSummary,
+  workspaceEvents,
+  domainChecks,
+  domainTargets,
   publishedSites,
   sitePages,
   adminMetrics,
@@ -90,31 +154,48 @@ export function DashboardSection({
   const adminOverview = admin && section.key === 'overview';
   const showAdminCustomers = admin && section.key === 'customers';
   const showAdminProjects = admin && section.key === 'services';
-  const statusLink = ['incidents', 'monitoring'].includes(section.key);
+  const [query, change] = useState('');
+  const match = (...values: string[]) =>
+    values.join(' ').toLowerCase().includes(query.trim().toLowerCase());
+  const customers = adminCustomers?.filter((item) =>
+    match(item.name, item.email),
+  );
+  const projects = adminProjects?.filter((item) =>
+    match(item.name, item.customerName, item.customerEmail),
+  );
+  const publications = publishedSites?.filter((item) =>
+    match(item.projectName, item.url),
+  );
+  const filterLabel =
+    sitePages?.previous ||
+    sitePages?.next ||
+    adminPages?.previous ||
+    adminPages?.next
+      ? 'Filter this page'
+      : sites
+        ? 'Search hosting'
+        : showAdminCustomers
+          ? 'Search customers'
+          : 'Search projects';
+  const filter = <Filter label={filterLabel} query={query} change={change} />;
   const localPage =
     !admin &&
     (['storage', 'databases', 'monitoring', 'notifications'].includes(
       section.key,
     ) ||
       section.key === 'activity-logs');
-  const unavailable = !(
-    overview ||
-    sites ||
-    settings ||
-    adminOverview ||
-    showAdminCustomers ||
-    showAdminProjects
-  );
-
-  if (localPage)
-    return (
-      <Suspense
-        fallback={
-          <main className="sd-workspace-home">
-            <p role="status">Opening browser preview…</p>
-          </main>
-        }
-      >
+  const [preview, setPreview] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+    setPreview(!!window.location.hash);
+  }, [section.key]);
+  if (localPage) {
+    const loading = <p role="status">Opening workspace…</p>;
+    const tools = !mounted ? (
+      loading
+    ) : (
+      <Suspense fallback={loading}>
         <LocalTools
           page={
             section.key as
@@ -128,22 +209,51 @@ export function DashboardSection({
         />
       </Suspense>
     );
+    if (section.key === 'storage' || section.key === 'databases') return tools;
+    return (
+      <main className="sd-workspace-home">
+        <div className="sd-page-heading">
+          <h1>{section.title}</h1>
+        </div>
+        {section.key === 'monitoring' && <ResourceStrip usage={usage} />}
+        <WorkspaceUpdates
+          section={section}
+          backends={backends}
+          runnerCheckedAt={runnerCheckedAt}
+          workspaceEvents={workspaceEvents}
+          supportActions={supportActions}
+        />
+        <details
+          className="sd-preview-tools"
+          open={preview}
+          onToggle={(e) => setPreview(e.currentTarget.open)}
+        >
+          <summary>Browser preview · Simulated services</summary>
+          {preview && tools}
+        </details>
+      </main>
+    );
+  }
 
   return (
     <main className="sd-workspace-home">
       <div className="sd-page-heading">
         <div>
           <h1>{section.title}</h1>
-          {(sites ||
-            settings ||
-            adminOverview ||
-            showAdminCustomers ||
-            showAdminProjects) && <p>{sectionDetail}</p>}
+          {(sites || showAdminCustomers || showAdminProjects) && (
+            <p>{sectionDetail}</p>
+          )}
+          {sites &&
+            Boolean(publishedSites?.length || backends?.length) &&
+            filter}
+          {overview && (
+            <p>Projects, usage and recent changes in your workspace.</p>
+          )}
+          {adminOverview && (
+            <p>Check platform health and review hosting records.</p>
+          )}
         </div>
-        {section.status && !unavailable && (
-          <span className="sd-page-status">{section.status}</span>
-        )}
-        {overview && (
+        {overview && Boolean(recentProjects?.length) && (
           <Link className="sd-primary" href="/dashboard">
             Open projects <ArrowRight aria-hidden="true" />
           </Link>
@@ -151,171 +261,195 @@ export function DashboardSection({
       </div>
       {overview ? (
         <>
-          <section className="sd-panel" aria-labelledby="sd-recent-projects">
-            <div className="sd-panel-head">
-              <h2 id="sd-recent-projects">Recent projects</h2>
-            </div>
+          <ResourceStrip usage={usage} />
+          <div className="sd-overview-grid">
             {recentProjects?.length ? (
-              <ProjectRows projects={recentProjects} />
+              <FeaturedProject
+                project={recentProjects[0]}
+                services={featuredServices ?? []}
+              />
             ) : (
-              <p className="sd-panel-empty">
-                Create a project to organize your services and publish a site.
-              </p>
+              <section className="sd-panel wi-intro">
+                <ResourceStart
+                  icon={Boxes}
+                  title="Start with a project"
+                  action={
+                    <Link className="sd-border" href="/dashboard">
+                      Get started
+                      <ArrowRight aria-hidden="true" />
+                    </Link>
+                  }
+                >
+                  Create a project to publish a site or deploy your backend.
+                </ResourceStart>
+              </section>
             )}
-          </section>
-          <nav className="sd-shortcuts" aria-label="Project tools">
-            <Link href="/dashboard/deployments">
-              <Rocket />
-              Published releases
-            </Link>
-            <Link href="/dashboard/domains">
-              <Globe />
-              Hosted domains
-            </Link>
-            <Link href="/status">
-              <Activity />
-              Platform status
-            </Link>
-          </nav>
+            <section className="sd-panel sd-feeds">
+              <div className="sd-panel-head">
+                <h2>Workspace tools</h2>
+              </div>
+              <Link href="/dashboard/deployments">
+                <Rocket aria-hidden="true" />
+                Published releases
+                <ChevronRight aria-hidden="true" />
+              </Link>
+              <Link href="/dashboard/domains">
+                <Globe aria-hidden="true" />
+                Hosted domains
+                <ChevronRight aria-hidden="true" />
+              </Link>
+              <Link href="/dashboard/databases">
+                <Database />
+                Private MySQL
+                <ChevronRight />
+              </Link>
+              <Link href="/status">
+                <Activity aria-hidden="true" />
+                Platform status
+                <ChevronRight aria-hidden="true" />
+              </Link>
+            </section>
+          </div>
+          <RecentChanges events={workspaceEvents ?? []} />
+          {recentProjects && recentProjects.length > 1 && (
+            <section className="sd-panel">
+              <div className="sd-panel-head">
+                <h2>Other recent projects</h2>
+              </div>
+              <ProjectRows projects={recentProjects.slice(1)} />
+            </section>
+          )}
         </>
       ) : sites ? (
-        <section className="sd-panel" aria-labelledby="sd-published-sites">
-          <div className="sd-panel-head">
-            <h2 id="sd-published-sites">
-              {section.key === 'domains'
-                ? 'Managed hostnames'
-                : 'Published static releases'}
-            </h2>
-          </div>
-          {publishedSites?.length ? (
-            <ul className="sd-publications">
-              {publishedSites.map((site) => (
-                <li key={site.projectId}>
-                  <div className="sd-publication">
-                    <Link href={`/dashboard/projects/${site.projectId}`}>
-                      {site.projectName}
-                    </Link>
-                    {section.key === 'deployments' && (
-                      <p>
-                        Release {site.revision} ·{' '}
-                        <time dateTime={site.publishedAt}>
-                          {date.format(new Date(site.publishedAt))} UTC
-                        </time>
-                      </p>
-                    )}
-                  </div>
-                  {site.url ? (
-                    <a href={site.url} target="_blank" rel="noreferrer">
-                      {section.key === 'domains'
-                        ? new URL(site.url).host
-                        : 'Open site'}
-                      <ExternalLink aria-hidden="true" />
-                    </a>
-                  ) : (
-                    <p>Hosting origin unavailable</p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="sp-empty-projects">
-              <Icon aria-hidden="true" />
-              <h2>
-                {sitePages?.previous
-                  ? 'No results on this page'
-                  : 'No published sites yet'}
-              </h2>
-              {!sitePages?.previous && (
-                <>
-                  <p>
-                    Publish a static site from a project to see its{' '}
-                    {section.key === 'domains' ? 'hostname' : 'release'} here.
-                  </p>
-                  <Link className="sd-border" href="/dashboard">
-                    Open projects <ArrowRight />
-                  </Link>
-                </>
-              )}
-            </div>
-          )}
-          {(sitePages?.previous || sitePages?.next) && (
-            <nav className="sp-pages" aria-label="Published site pages">
-              {sitePages.previous && (
-                <Link href={sitePages.previous}>Previous</Link>
-              )}
-              {sitePages.next && <Link href={sitePages.next}>Next</Link>}
-            </nav>
-          )}
-        </section>
-      ) : settings ? (
-        <section className="sd-panel" aria-labelledby="sd-account-details">
-          <div className="sd-panel-head">
-            <h2 id="sd-account-details">Account details</h2>
-            <button className="sd-border" onClick={openPreferences}>
-              Appearance
-            </button>
-          </div>
-          <dl className="sd-account-details">
-            <div>
-              <dt>Name</dt>
-              <dd>{auth.name}</dd>
-            </div>
-            <div>
-              <dt>Email</dt>
-              <dd>{auth.email}</dd>
-            </div>
-            <div>
-              <dt>Workspace</dt>
-              <dd>Personal workspace</dd>
-            </div>
-          </dl>
-        </section>
-      ) : adminOverview ? (
         <>
-          <section
-            className="sd-admin-metrics"
-            aria-label="Current platform totals"
-          >
-            {(
-              [
-                ['Customers', adminMetrics?.customers, '/admin/customers'],
-                ['Projects', adminMetrics?.projects, '/admin/services'],
-                [
-                  'Published sites',
-                  adminMetrics?.publishedSites,
-                  '/admin/services',
-                ],
-                [
-                  'Backend projects',
-                  adminMetrics?.backendApplications,
-                  '/admin/services',
-                ],
-              ] as const
-            ).map(([label, value, href]) => (
-              <Link key={label} href={href}>
-                <span>{label}</span>
-                <strong>{value ?? '—'}</strong>
-                <ArrowRight aria-hidden="true" />
-              </Link>
-            ))}
+          {section.key === 'domains' && (
+            <DomainChecks
+              items={domainChecks ?? []}
+              targets={domainTargets ?? []}
+            />
+          )}
+          <BackendPanel
+            items={backends}
+            checkedAt={runnerCheckedAt}
+            mode={section.key}
+            query={query}
+          />
+          <section className="sd-panel" aria-labelledby="sd-published-sites">
+            <div className="sd-panel-head">
+              <h2 id="sd-published-sites">
+                {section.key === 'domains'
+                  ? 'Static hostnames'
+                  : 'Published static releases'}
+              </h2>
+            </div>
+            {publications?.length ? (
+              <ul className="sd-publications">
+                {publications.map((site) => (
+                  <li key={site.projectId}>
+                    <span className="sd-resource-icon">
+                      <Icon aria-hidden="true" />
+                    </span>
+                    <div className="sd-publication">
+                      <Link href={`/dashboard/projects/${site.projectId}`}>
+                        {site.projectName}
+                      </Link>
+                      {section.key === 'domains' && <p>Managed hostname</p>}
+                      {section.key === 'deployments' && (
+                        <p>
+                          Release {site.revision} ·{' '}
+                          <time dateTime={site.publishedAt}>
+                            {date.format(new Date(site.publishedAt))} UTC
+                          </time>
+                        </p>
+                      )}
+                    </div>
+                    {site.url ? (
+                      <a href={site.url} target="_blank" rel="noreferrer">
+                        {section.key === 'domains'
+                          ? new URL(site.url).host
+                          : 'Open site'}
+                        <ExternalLink aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <p>Hosting origin unavailable</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ResourceStart
+                icon={Icon}
+                title={
+                  query
+                    ? 'No matching sites'
+                    : sitePages?.previous
+                      ? 'No more sites'
+                      : section.key === 'domains'
+                        ? 'No static domains yet'
+                        : 'No static releases yet'
+                }
+                action={
+                  query ? (
+                    <button className="sd-border" onClick={() => change('')}>
+                      Clear search
+                    </button>
+                  ) : (
+                    <Link className="sd-border" href="/dashboard">
+                      Open projects
+                      <ArrowRight aria-hidden="true" />
+                    </Link>
+                  )
+                }
+              >
+                {query
+                  ? 'Try another project name or hostname.'
+                  : section.key === 'domains'
+                    ? 'Publish a static site to get a managed hostname.'
+                    : 'Deploy a ZIP or a public GitHub branch from your project.'}
+              </ResourceStart>
+            )}
+            {(sitePages?.previous || sitePages?.next) && (
+              <nav className="sp-pages" aria-label="Published site pages">
+                {sitePages.previous && (
+                  <Link href={sitePages.previous}>Previous</Link>
+                )}
+                {sitePages.next && <Link href={sitePages.next}>Next</Link>}
+              </nav>
+            )}
           </section>
-          <nav className="sd-shortcuts" aria-label="Operations">
-            <Link href="/status">
-              <Activity />
-              Platform status
-            </Link>
-            <Link href="/admin/support">
-              <LifeBuoy />
-              Support inbox
-            </Link>
-          </nav>
+        </>
+      ) : settings ? (
+        <>
+          <AccountCard {...auth} admin={admin} />
+          <AccountPassword />
+          <section className="sd-panel">
+            <div className="sd-fact">
+              <div>
+                <h2>Appearance</h2>
+                <p>Choose a light or dark theme, or match your system.</p>
+              </div>
+              <button className="sd-border" onClick={openPreferences}>
+                <Monitor aria-hidden="true" />
+                Change theme
+              </button>
+            </div>
+          </section>
+        </>
+      ) : section.key === 'billing' || section.key === 'finance' ? (
+        <>
+          <ResourceStrip usage={usage} />
+          <CostEstimate admin={admin} />
         </>
       ) : showAdminCustomers ? (
         <section
           className="sd-panel sd-data-panel"
           aria-label="Customer accounts"
         >
-          {adminCustomers?.length ? (
+          <div className="sd-panel-head">
+            <h2>Customer directory</h2>
+            {Boolean(adminCustomers?.length) && filter}
+          </div>
+          {customers?.length ? (
             <div className="sd-data-scroll" tabIndex={0}>
               <table className="sd-data-table">
                 <thead>
@@ -327,9 +461,16 @@ export function DashboardSection({
                   </tr>
                 </thead>
                 <tbody>
-                  {adminCustomers.map((customer) => (
+                  {customers.map((customer) => (
                     <tr key={customer.id}>
-                      <th scope="row">{customer.name}</th>
+                      <th scope="row">
+                        <div className="sd-customer">
+                          <i aria-hidden="true">
+                            {Array.from(customer.name)[0]?.toUpperCase()}
+                          </i>
+                          {customer.name}
+                        </div>
+                      </th>
                       <td data-label="Email">{customer.email}</td>
                       <td data-label="Projects">{customer.projects}</td>
                       <td data-label="Registered">
@@ -344,9 +485,11 @@ export function DashboardSection({
             </div>
           ) : (
             <p className="sd-panel-empty">
-              {adminPages?.previous
-                ? 'No customers on this page.'
-                : 'No customer accounts have registered.'}
+              {query
+                ? 'No matches on this page.'
+                : adminPages?.previous
+                  ? 'No customers on this page.'
+                  : 'No customer accounts have registered.'}
             </p>
           )}
           <nav className="sp-pages" aria-label="Customer pages">
@@ -365,7 +508,11 @@ export function DashboardSection({
           className="sd-panel sd-data-panel"
           aria-label="Project inventory"
         >
-          {adminProjects?.length ? (
+          <div className="sd-panel-head">
+            <h2>Project inventory</h2>
+            {Boolean(adminProjects?.length) && filter}
+          </div>
+          {projects?.length ? (
             <div className="sd-data-scroll" tabIndex={0}>
               <table className="sd-data-table">
                 <thead>
@@ -377,7 +524,7 @@ export function DashboardSection({
                   </tr>
                 </thead>
                 <tbody>
-                  {adminProjects.map((project) => (
+                  {projects.map((project) => (
                     <tr key={project.id}>
                       <th scope="row">{project.name}</th>
                       <td data-label="Customer">
@@ -385,9 +532,14 @@ export function DashboardSection({
                         <small>{project.customerEmail}</small>
                       </td>
                       <td data-label="Static hosting">
-                        {project.staticPublishedAt
-                          ? `Published release ${project.staticRevision}`
-                          : 'No published static site'}
+                        <span
+                          className="sd-state"
+                          data-live={Boolean(project.staticPublishedAt)}
+                        >
+                          {project.staticPublishedAt
+                            ? `Published · v${project.staticRevision}`
+                            : 'Unpublished'}
+                        </span>
                       </td>
                       <td data-label="Backend">
                         {project.backendProjectId
@@ -401,9 +553,11 @@ export function DashboardSection({
             </div>
           ) : (
             <p className="sd-panel-empty">
-              {adminPages?.previous
-                ? 'No projects on this page.'
-                : 'No projects have been created.'}
+              {query
+                ? 'No matches on this page.'
+                : adminPages?.previous
+                  ? 'No projects on this page.'
+                  : 'No projects have been created.'}
             </p>
           )}
           {(adminPages?.previous || adminPages?.next) && (
@@ -416,29 +570,17 @@ export function DashboardSection({
           )}
         </section>
       ) : (
-        <section
-          className="sd-availability"
-          aria-labelledby="sd-section-availability"
-        >
-          <Icon aria-hidden="true" />
-          <div>
-            <h2 id="sd-section-availability">Unavailable</h2>
-            <p>{sectionDetail}</p>
-            {statusLink ? (
-              <Link className="sd-border" href="/status">
-                View platform status <ArrowRight aria-hidden="true" />
-              </Link>
-            ) : admin ? (
-              <Link className="sd-border" href="/admin">
-                Back to administration <ArrowRight />
-              </Link>
-            ) : (
-              <Link className="sd-border" href="/dashboard/support">
-                Contact support <ArrowRight />
-              </Link>
-            )}
-          </div>
-        </section>
+        <AdminOperations
+          auth={auth}
+          platformWeek={platformWeek}
+          openTickets={openTickets}
+          section={section}
+          runnerSummary={runnerSummary}
+          backends={backends}
+          adminMetrics={adminMetrics}
+          supportActions={supportActions}
+          openPreferences={openPreferences}
+        />
       )}
     </main>
   );

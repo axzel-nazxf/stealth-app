@@ -105,3 +105,8 @@ func SiteKeys(value string) ([]string, error) {
 	}
 	return keys, nil
 }
+
+func (o Origin) RouteURL(challenge string) string {
+	o.prefix = "route-"
+	return o.SiteURL(challenge)
+}

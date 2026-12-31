@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +28,7 @@ func TestConnectTrustsConfiguredRunnerCA(t *testing.T) {
 	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	client, err := Connect(server.URL, strings.Repeat("t", 32), "https://dashboard.example.org", caFile)
+	client, err := Connect(server.URL, strings.Repeat("t", 32), "https://nazxf.my.id", caFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +46,26 @@ func TestConnectRejectsInvalidRunnerCA(t *testing.T) {
 	if err := os.WriteFile(caFile, []byte("not a certificate"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Connect("https://runner.example.test", strings.Repeat("t", 32), "https://dashboard.example.org", caFile); err != ErrUnavailable {
+	if _, err := Connect("https://runner.example.test", strings.Repeat("t", 32), "https://nazxf.my.id", caFile); err != ErrUnavailable {
 		t.Fatalf("Connect error = %v, want %v", err, ErrUnavailable)
+	}
+}
+
+func TestApplicationStatusWithEscapedBuildAndRuntimeLogs(t *testing.T) {
+	log := strings.Repeat("<div>&</div>", 1024)
+	want := Status{Revision: 2, Current: 1, Running: true, Logs: log, BuildLog: log}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if err := json.NewEncoder(w).Encode(want); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	client, err := Connect(server.URL, strings.Repeat("t", 32), "http://127.0.0.1:8178", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := client.Show(t.Context(), "00000000-0000-4000-8000-000000000000")
+	if err != nil || got != want {
+		t.Fatalf("missing status or truncated logs, error %v", err)
 	}
 }

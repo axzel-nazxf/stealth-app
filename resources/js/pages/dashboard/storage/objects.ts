@@ -8,6 +8,7 @@ export type Entry = {
   type: string;
   updated: number;
   blob?: Blob;
+  object?: string;
 };
 
 export type Bucket = {
@@ -17,7 +18,7 @@ export type Bucket = {
   items: Entry[];
 };
 
-export type Storage = { revision: number; buckets: Bucket[] };
+export type Storage = { owner?: number; revision: number; buckets: Bucket[] };
 
 const store = 'workspaces';
 const limit = 64 * 1024 * 1024;
@@ -71,15 +72,19 @@ export function objectPath(items: Entry[], item: Entry): string {
   let parent = item.parent;
   while (parent) {
     const folder = items.find((entry) => entry.id === parent);
-    if (!folder || folder.blob) break;
+    if (!folder || isFile(folder)) break;
     names.unshift(folder.name);
     parent = folder.parent;
   }
   return names.join('/');
 }
 
+export function isFile(item: Entry) {
+  return Boolean(item.blob || item.object);
+}
+
 export function total(items: Entry[]): number {
-  return items.reduce((sum, item) => sum + (item.blob ? item.size : 0), 0);
+  return items.reduce((sum, item) => sum + (isFile(item) ? item.size : 0), 0);
 }
 
 export function validBucketName(name: string) {

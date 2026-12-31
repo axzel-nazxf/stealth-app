@@ -1,0 +1,531 @@
+.sd.sd-redesign .sp-architecture {
+  --arch-node: var(--surface);
+  --arch-edge: color-mix(in srgb, var(--blue) 70%, var(--muted));
+  --arch-grid: color-mix(in srgb, var(--muted) 29%, var(--canvas));
+  --arch-radius: 9px;
+
+  color: var(--ink);
+
+  & :is(.sp-arch-heading, .sp-arch-toolbar, .sp-arch-footer) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-inline: 20px;
+  }
+
+  & .sp-arch-heading {
+    height: auto;
+    padding-block: 18px;
+    color: var(--ink);
+    border-bottom: 1px solid var(--line);
+  }
+
+  & .sp-arch-heading-label {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 12px;
+  }
+
+  & .sp-arch-symbol,
+  & .sp-arch-service-icon,
+  & .sp-arch-empty > span {
+    display: grid;
+    flex: none;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: var(--arch-radius);
+  }
+
+  & .sp-arch-symbol {
+    width: 40px;
+    height: 40px;
+    color: var(--blue);
+    background: var(--blue-wash);
+    border-color: color-mix(in srgb, var(--blue) 15%, var(--line));
+  }
+
+  & .sp-arch-symbol svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  & h2 {
+    font-size: 18px;
+    line-height: 1.25;
+  }
+
+  & :is(.sp-arch-heading p, .sp-arch-inspector p, .sp-arch-footer p) {
+    margin: 3px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  & :is(.sp-arch-heading, .sp-arch-toolbar, .sp-arch-footer) button {
+    flex: none;
+  }
+
+  & .sp-arch-toolbar {
+    padding-block: 10px;
+  }
+
+  & .sp-arch-view {
+    display: inline-flex;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: var(--arch-radius);
+    background: var(--canvas);
+  }
+
+  &
+    :is(.sp-arch-view, .sp-arch-zoom, .sp-arch-services, .sp-arch-links)
+    button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  & .sp-arch-view button[aria-pressed='true'] {
+    border-color: var(--line);
+    background: var(--surface);
+    box-shadow: 0 1px 2px #1018280e;
+    color: var(--ink);
+  }
+
+  &
+    :is(.sp-arch-view, .sp-arch-zoom, .sp-arch-services, .sp-arch-links)
+    button:hover {
+    color: var(--ink);
+    background: var(--hover);
+  }
+
+  & .sp-arch-workspace {
+    display: grid;
+    min-width: 0;
+    border-block: 1px solid var(--line);
+  }
+
+  & .sp-arch-workspace[data-canvas='true'] {
+    grid-template-columns: minmax(0, 1fr) minmax(228px, 27%);
+  }
+
+  & .sp-arch-canvas {
+    position: relative;
+    display: grid;
+    min-width: 0;
+    height: clamp(344px, 48vh, 488px);
+    overflow: hidden;
+    background: var(--canvas);
+    isolation: isolate;
+  }
+
+  & .sp-arch-canvas .react-flow {
+    --xy-background-color: var(--canvas);
+    --xy-background-pattern-color: var(--arch-grid);
+    --xy-edge-stroke: var(--arch-edge);
+    --xy-edge-stroke-width: 1.8;
+    --xy-connectionline-stroke: var(--blue);
+  }
+
+  & .react-flow__attribution {
+    background: var(--canvas);
+    color: var(--muted);
+  }
+
+  & .react-flow__node-service {
+    outline: none;
+  }
+
+  & .sp-arch-node {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 100%;
+    padding: 11px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--arch-node);
+    box-shadow: 0 3px 10px #10182813;
+  }
+
+  & .react-flow__node-service:is(.selected, :focus-visible) .sp-arch-node {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 23%, transparent);
+  }
+
+  & .sp-arch-node .react-flow__handle {
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--arch-edge);
+    background: var(--surface);
+  }
+
+  & .sp-arch-node .react-flow__handle:hover {
+    background: var(--blue);
+  }
+
+  & .sp-arch-zoom {
+    position: absolute;
+    z-index: 5;
+    bottom: 14px;
+    left: 14px;
+    display: flex;
+    gap: 1px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: var(--arch-radius);
+    background: var(--surface);
+    box-shadow: 0 2px 6px #1018280e;
+  }
+
+  & .sp-arch-zoom button {
+    min-width: 34px;
+  }
+
+  & .sp-arch-empty {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 8px;
+    padding: 22px;
+    text-align: center;
+    background-image: radial-gradient(var(--arch-grid) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+
+  & .sp-arch-empty > span {
+    width: 52px;
+    height: 52px;
+    margin-bottom: 6px;
+    color: var(--blue);
+    background: var(--surface);
+    box-shadow: 0 4px 12px #10182813;
+  }
+
+  & .sp-arch-empty > strong {
+    font-size: 17px;
+    font-weight: 550;
+  }
+
+  & .sp-arch-empty > p {
+    max-width: 34ch;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  & .sp-arch-inspector {
+    min-width: 0;
+  }
+
+  & [data-canvas='true'] .sp-arch-inspector {
+    max-height: clamp(344px, 48vh, 488px);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    border-left: 1px solid var(--line);
+  }
+
+  & [data-canvas='false'] .sp-arch-inspector {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  & .sp-arch-inspector-section {
+    padding: 14px;
+    min-width: 0;
+  }
+
+  & .sp-arch-inspector-section + .sp-arch-inspector-section {
+    border-top: 1px solid var(--line);
+  }
+
+  &
+    [data-canvas='false']
+    .sp-arch-inspector-section
+    + .sp-arch-inspector-section {
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+
+  & .sp-arch-inspector h3 {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 0 0 10px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  & :is(.sp-arch-services, .sp-arch-links) {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  & .sp-arch-services li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    min-height: 42px;
+    padding-inline: 4px;
+    border-radius: 7px;
+  }
+
+  & .sp-arch-services button:hover,
+  & .sp-arch-links button:hover {
+    color: var(--danger);
+    background: var(--danger-wash);
+  }
+
+  & .sp-arch-services li:hover {
+    background: var(--canvas);
+  }
+
+  & .sp-arch-service-icon {
+    --arch-icon: var(--blue);
+    width: 32px;
+    height: 32px;
+    color: var(--arch-icon);
+    background: color-mix(in srgb, var(--arch-icon) 12%, var(--surface));
+    border-color: color-mix(in srgb, var(--arch-icon) 14%, var(--line));
+  }
+
+  & .sp-arch-service-icon[data-kind='API'] {
+    --arch-icon: #7152b3;
+  }
+
+  & .sp-arch-service-icon[data-kind='Worker'] {
+    --arch-icon: var(--green);
+  }
+
+  & .sp-arch-service-icon[data-kind='MySQL'] {
+    --arch-icon: #a04d15;
+  }
+
+  & .sp-arch-node .sp-arch-service-icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  & .sp-arch-service-label {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  & .sp-arch-service-label strong {
+    overflow: hidden;
+    font-size: 13px;
+    line-height: 1.3;
+    font-weight: 550;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & .sp-arch-service-label small {
+    color: var(--muted);
+    font: 10px/1.4 var(--sd-mono);
+  }
+
+  & .sp-arch-links li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 5px;
+    padding-inline: 4px;
+    min-height: 36px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--canvas);
+    font-size: 11px;
+  }
+
+  & .sp-arch-links li > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & .sp-arch-links li > svg {
+    color: var(--arch-edge);
+  }
+
+  & .sp-arch-connect {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  & .sp-arch-connect label {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--secondary);
+  }
+
+  & .sp-arch-connect select {
+    width: 100%;
+    min-height: 34px;
+    padding: 4px 7px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--ink);
+    background: var(--surface);
+    font: inherit;
+  }
+
+  & .sp-arch-connect button {
+    justify-self: start;
+  }
+
+  & :is(.sp-arch-toolbar, .sp-arch-footer, .sp-arch-connect) button.sd-border {
+    min-height: 34px;
+    font-size: 12px;
+  }
+
+  & .sp-arch-footer {
+    min-height: 57px;
+    padding-block: 9px;
+  }
+
+  & .sp-arch-footer p,
+  & .sp-arch-footer > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+
+  & .sp-arch-footer > div {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  & .sp-arch-footer p svg {
+    flex: none;
+    color: var(--blue);
+  }
+
+  & .sp-arch-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 20px;
+    background: var(--danger-wash);
+    color: var(--danger);
+    font-size: 13px;
+  }
+
+  & button:disabled {
+    opacity: 0.55;
+  }
+
+  & :is(button, select):focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
+}
+
+.dark .sd.sd-redesign .sp-architecture {
+  & .sp-arch-service-icon[data-kind='API'] {
+    --arch-icon: #bfa4ff;
+  }
+
+  & .sp-arch-service-icon[data-kind='MySQL'] {
+    --arch-icon: #ffb775;
+  }
+}
+
+@media (max-width: 1040px) {
+  .sd.sd-redesign .sp-architecture {
+    & .sp-arch-workspace[data-canvas='true'] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    & [data-canvas='true'] .sp-arch-inspector {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      max-height: none;
+      overflow: visible;
+      border-top: 1px solid var(--line);
+      border-left: 0;
+    }
+
+    &
+      [data-canvas='true']
+      .sp-arch-inspector-section
+      + .sp-arch-inspector-section {
+      border-top: 0;
+      border-left: 1px solid var(--line);
+    }
+  }
+}
+
+@media (max-width: 520px) {
+  .sd.sd-redesign .sp-architecture {
+    & :is(.sp-arch-heading, .sp-arch-toolbar, .sp-arch-footer) {
+      padding-inline: 12px;
+    }
+
+    & .sp-arch-heading,
+    & .sp-arch-footer {
+      flex-wrap: wrap;
+    }
+
+    & .sp-arch-heading {
+      align-items: flex-start;
+    }
+
+    & .sp-arch-heading .sd-primary {
+      margin-left: 52px;
+    }
+
+    & .sp-arch-canvas {
+      height: 300px;
+    }
+
+    & :is(.sp-arch-zoom, .sp-arch-services, .sp-arch-links) button {
+      min-width: 40px;
+      min-height: 40px;
+    }
+
+    & [data-canvas] .sp-arch-inspector {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    & [data-canvas] .sp-arch-inspector-section + .sp-arch-inspector-section {
+      border-top: 1px solid var(--line);
+      border-left: 0;
+    }
+
+    & .sp-arch-footer > div {
+      justify-content: space-between;
+      width: 100%;
+    }
+
+    & .sp-arch-footer button {
+      margin-left: auto;
+    }
+  }
+}

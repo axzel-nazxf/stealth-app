@@ -8,7 +8,7 @@ Create a dedicated database role once in the local container.
 
 ```sh
 docker exec stealth-dev-db psql -U postgres -d stealth -v ON_ERROR_STOP=1 \
-  -c 'CREATE ROLE site_reader LOGIN; GRANT SELECT ON published_site_assets TO site_reader;'
+  -c 'CREATE ROLE site_reader LOGIN; GRANT SELECT ON published_site_assets, published_domain_routes, published_managed_subdomains TO site_reader;'
 ```
 
 In a second terminal, run the reader from the repository root. The reader takes process environment variables directly.

@@ -19,6 +19,11 @@ import (
 
 const MaxArchive = 256 << 10
 
+const maxLogBytes = 12 << 10
+
+// A status contains two logs. JSON can expand one byte into a six-byte escape.
+const maxStatusBytes = 2*6*maxLogBytes + (4 << 10)
+
 var applicationKey = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
 type Status struct {
@@ -101,7 +106,11 @@ func (c Client) call(ctx context.Context, method, key, suffix string, revision i
 	if !applicationKey.MatchString(key) {
 		return nil, ErrUnavailable
 	}
-	request, err := http.NewRequestWithContext(ctx, method, c.url+"/applications/"+key+suffix, body)
+	return c.request(ctx, method, "/applications/"+key+suffix, revision, body)
+}
+
+func (c Client) request(ctx context.Context, method, path string, revision int64, body io.Reader) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, method, c.url+path, body)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -141,7 +150,7 @@ func (c Client) Show(ctx context.Context, key string) (Status, error) {
 		return status, err
 	}
 	defer res.Body.Close()
-	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&status); err != nil {
+	if err := json.NewDecoder(io.LimitReader(res.Body, maxStatusBytes)).Decode(&status); err != nil {
 		return status, ErrUnavailable
 	}
 	return status, nil
@@ -169,4 +178,35 @@ func (c Client) change(ctx context.Context, method, key, suffix string, revision
 		return ErrUnavailable
 	}
 	return nil
+}
+
+// Overview excludes source, logs, failure text and internal container details.
+type Overview struct {
+	Capacity     int                 `json:"capacity"`
+	Operation    string              `json:"operation"`
+	CheckedAt    time.Time           `json:"checkedAt"`
+	Applications map[string]Workload `json:"applications"`
+}
+
+type Workload struct {
+	Current  int64 `json:"current"`
+	Running  bool  `json:"running"`
+	Failed   bool  `json:"failed"`
+	Requests int   `json:"requests"`
+	Active   int   `json:"active"`
+}
+
+func (c Client) Overview(ctx context.Context) (Overview, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	res, err := c.request(ctx, http.MethodGet, "/overview", 0, nil)
+	if err != nil {
+		return Overview{}, err
+	}
+	defer res.Body.Close()
+	var result Overview
+	if err := json.NewDecoder(io.LimitReader(res.Body, 16<<10)).Decode(&result); err != nil || result.Capacity < 1 || result.Applications == nil || result.CheckedAt.IsZero() {
+		return Overview{}, ErrUnavailable
+	}
+	return result, nil
 }

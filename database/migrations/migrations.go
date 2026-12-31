@@ -21,4 +21,9 @@ var All = []db.Migration{
 	{Name: "2026_12_30_000008_create_reserved_site_addresses", Run: createReservedSiteAddresses},
 	{Name: "2026_12_30_000009_create_support_tickets", Run: createSupportTickets},
 	{Name: "2026_12_30_000010_create_support_messages", Run: createSupportMessages},
+	{Name: "2026_12_30_000011_create_workspace_storage", Run: createWorkspaceStorage},
+	{Name: "2026_12_30_000012_create_domain_checks", Run: createDomainChecks},
+	{Name: "2026_12_30_000013_create_customer_connections", Run: createCustomerConnections},
+	{Name: "2026_12_30_000014_create_managed_subdomains", Run: createManagedSubdomains},
+	{Name: "2026_12_30_000015_create_workspace_architectures", Run: createWorkspaceArchitectures},
 }

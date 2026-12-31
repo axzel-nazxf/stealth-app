@@ -1,6 +1,9 @@
 import { lazy, Suspense, useState } from 'react';
 import {
   ArrowLeft,
+  Activity,
+  Bell,
+  ScrollText,
   ChevronRight,
   Download,
   SlidersHorizontal,
@@ -11,6 +14,7 @@ import {
   releaseState,
   type Project,
 } from '../preview';
+import { ResourceStart } from '../WorkspaceTools';
 import { Modal } from '../Modal';
 import { percent } from './usage';
 import { categories, type Recorded, type Notice } from './events';
@@ -24,6 +28,7 @@ type Props = {
   journal: Journal;
   projects: Project[];
   selection?: string;
+  selectService: (id?: string) => void;
   navigate: (dest: string, id?: string) => void;
   loadSamples?: () => void;
   clearSamples?: () => void;
@@ -201,14 +206,14 @@ function Monitoring({
   journal,
   projects,
   selection,
+  selectService,
   navigate,
   loadSamples,
 }: Props) {
   const list = services(projects);
   const [project, setProject] = useState('');
   const [filter, setFilter] = useState(false);
-  const [selected, setSelected] = useState(selection);
-  const active = list.find((x) => x.id === selected);
+  const active = list.find((x) => x.id === selection);
   const { rule } = journal.data;
   const rows = list
     .filter((r) => !project || r.project === project)
@@ -232,21 +237,26 @@ function Monitoring({
     .sort((a, b) => Number(b.issue) - Number(a.issue));
   if (!list.length)
     return (
-      <div className="ob-empty">
-        <h2>No sample services loaded</h2>
-        <p>
-          Monitoring shows simulated CPU and memory readings for local examples.
-        </p>
-        <button className="sd-primary" onClick={loadSamples}>
-          Load sample services
-        </button>
-      </div>
+      <section className="sd-panel">
+        <ResourceStart
+          icon={Activity}
+          title="Explore service metrics"
+          action={
+            <button className="sd-primary" onClick={loadSamples}>
+              Load sample services
+            </button>
+          }
+        >
+          Load simulated services to inspect CPU and memory charts and try usage
+          alerts.
+        </ResourceStart>
+      </section>
     );
   if (active)
     return (
       <div className="ob-detail">
         <div className="ob-bar">
-          <button className="sd-border" onClick={() => setSelected(undefined)}>
+          <button className="sd-border" onClick={() => selectService()}>
             <ArrowLeft />
             All services
           </button>
@@ -302,7 +312,7 @@ function Monitoring({
           className="ob-columns ob-service"
           key={id}
           aria-label={'Inspect ' + project + ' / ' + s.id}
-          onClick={() => setSelected(id)}
+          onClick={() => selectService(id)}
         >
           <span>
             <b>{s.id}</b>
@@ -331,7 +341,14 @@ function Monitoring({
   );
 }
 
-function Feed({ journal, page, selection, navigate, projects }: Props) {
+function Feed({
+  journal,
+  page,
+  selection,
+  selectService,
+  navigate,
+  projects,
+}: Props) {
   const [logs, setLogs] = useState<{
     target: ReturnType<typeof services>[number];
     version: number;
@@ -341,7 +358,7 @@ function Feed({ journal, page, selection, navigate, projects }: Props) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [period, setPeriod] = useState(0);
-  const [resource, setResource] = useState(selection ?? '');
+  const resource = inbox ? undefined : selection;
   const [count, setCount] = useState(30);
   const list = services(projects);
   const items = journal.events.filter((e) => {
@@ -451,28 +468,49 @@ function Feed({ journal, page, selection, navigate, projects }: Props) {
       {resource && (
         <div className="ob-bar">
           <b>{list.find((l) => l.id === resource)?.service.id} activity</b>
-          <button onClick={() => setResource('')}>Show all services</button>
+          <button onClick={() => selectService()}>Show all services</button>
         </div>
       )}
       {!items.length && (
-        <div className="ob-empty">
-          <h2>
-            {query || category || period || resource
-              ? 'No matching events'
-              : inbox
-                ? mode === 'Archived'
-                  ? 'Nothing archived'
-                  : mode === 'Unread'
-                    ? 'All caught up'
-                    : 'No notifications yet'
-                : 'No activity yet'}
-          </h2>
-          <p>
+        <section className="sd-panel">
+          <ResourceStart
+            icon={inbox ? Bell : ScrollText}
+            title={
+              query || category || period || resource
+                ? 'No matching events'
+                : inbox
+                  ? mode === 'Archived'
+                    ? 'Nothing archived'
+                    : mode === 'Unread'
+                      ? 'All caught up'
+                      : 'No notifications yet'
+                  : 'No activity yet'
+            }
+            action={
+              query || category || period || resource ? (
+                <button
+                  className="sd-border"
+                  onClick={() => {
+                    setQuery('');
+                    setCategory('');
+                    setPeriod(0);
+                    selectService();
+                  }}
+                >
+                  Clear filters
+                </button>
+              ) : undefined
+            }
+          >
             {query || category || period || resource
               ? 'Try a broader search or filter.'
-              : 'Events appear here as you use this workspace.'}
-          </p>
-        </div>
+              : inbox
+                ? mode === 'Archived'
+                  ? 'Move notifications here from the inbox.'
+                  : 'New alerts from your browser preview will appear here.'
+                : 'Use Storage, Databases or Monitoring to record local activity.'}
+          </ResourceStart>
+        </section>
       )}
       {items.slice(0, count).map((e) => {
         const target = list.find(
@@ -566,17 +604,10 @@ export default function Observe(props: Props) {
   const monitor = page === 'Monitoring',
     inbox = page === 'Notifications';
   return (
-    <main className="ob">
+    <section className="ob">
       <div className="sd-page-heading">
         <div>
-          <h1>{page}</h1>
-          <p>
-            {monitor
-              ? 'Inspect a service to view its charts. Samples refresh every 15 seconds.'
-              : inbox
-                ? 'Choose which workspace events you receive.'
-                : 'The latest 300 workspace events, shown in local time.'}
-          </p>
+          <h2>{page} preview</h2>
         </div>
         {(monitor || inbox) && (
           <button className="sd-border" onClick={() => setEditing(true)}>
@@ -596,8 +627,10 @@ export default function Observe(props: Props) {
         </span>
         <p>
           {monitor
-            ? 'Service charts are based on preview data.'
-            : 'This workspace history is stored in your browser.'}
+            ? 'Sample readings refresh every 15 seconds.'
+            : inbox
+              ? 'Notifications stay in this browser. No emails or push notifications are sent.'
+              : 'The latest 300 local events, shown in your time zone.'}
         </p>
       </div>
       {journal.warning() && (
@@ -614,6 +647,6 @@ export default function Observe(props: Props) {
           monitor={monitor}
         />
       )}
-    </main>
+    </section>
   );
 }

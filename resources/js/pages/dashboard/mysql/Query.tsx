@@ -9,12 +9,14 @@ export default function Query({
   table,
   history,
   remember,
+  execute,
   server,
 }: {
   tables: Table[];
   table?: Table;
   history: string[];
   remember: (sql: string) => void;
+  execute?: (sql: string) => Promise<Result>;
   server?: { url: string; revision: string; name: string };
 }) {
   const [sql, setSql] = useState(
@@ -30,6 +32,22 @@ export default function Query({
   function run(confirmed = false) {
     if (running) return;
     setResult(undefined);
+    if (execute) {
+      setRunning(true);
+      remember(sql);
+      void execute(sql)
+        .then(setResult)
+        .catch((error: unknown) =>
+          setResult({
+            columns: [],
+            rows: [],
+            error:
+              error instanceof Error ? error.message : 'Unable to run query.',
+          }),
+        )
+        .finally(() => setRunning(false));
+      return;
+    }
     if (server) {
       const write = /^\s*(insert|update|delete)\s/i.test(sql);
       if (!/^\s*select\s/i.test(sql) && !write) {
@@ -153,11 +171,13 @@ export default function Query({
         )}
       </div>
       <p>
-        {server
-          ? 'MySQL · ' +
-            server.name +
-            ' · SELECT, INSERT, UPDATE or DELETE. Results stop at 100 rows or 5 seconds.'
-          : 'Read-only SQLite preview. MySQL-specific syntax may differ. Results stop at 100 rows or 5 seconds.'}
+        {execute
+          ? 'MySQL · Read only. Use SELECT with one table, WHERE, ORDER BY and LIMIT. Supports COUNT, SUM, MIN, MAX and AVG. Up to 100 rows or 1 MiB.'
+          : server
+            ? 'MySQL · ' +
+              server.name +
+              ' · SELECT, INSERT, UPDATE or DELETE. Results stop at 100 rows or 5 seconds.'
+            : 'Read-only SQLite preview. MySQL-specific syntax may differ. Results stop at 100 rows or 5 seconds.'}
       </p>
       {server && pending && (
         <div className="my-bar">

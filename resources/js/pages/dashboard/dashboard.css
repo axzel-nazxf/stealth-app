@@ -1,6 +1,3 @@
-html:has(.sd) {
-  scrollbar-gutter: auto;
-}
 .sd {
   --surface: #fff;
   --rail: #fafafa;
@@ -52,19 +49,6 @@ html:has(.sd) {
     outline: 2px solid var(--blue);
     outline-offset: 2px;
   }
-  & aside {
-    overflow-y: auto;
-    width: 232px;
-    background: var(--rail);
-    border-right: 1px solid var(--line);
-    padding: 0 12px 14px;
-    position: sticky;
-    top: 0;
-    height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
-  }
   & .sd-brand,
   & header,
   & .sd-line {
@@ -95,7 +79,6 @@ html:has(.sd) {
     margin: 0 10px 9px;
   }
   & nav button,
-  & .sd-bottom button,
   & .sd-option {
     width: 100%;
     gap: 11px;
@@ -115,15 +98,6 @@ html:has(.sd) {
     background: var(--hover);
     color: var(--ink);
   }
-  & .sd-bottom {
-    margin-top: auto;
-  }
-  & .sd-bottom button:last-child {
-    margin-top: 12px;
-    padding-top: 9px;
-    border-top: 1px solid var(--line);
-    border-radius: 0;
-  }
   & i {
     width: 24px;
     height: 24px;
@@ -135,14 +109,12 @@ html:has(.sd) {
     font-style: normal;
     flex-shrink: 0;
   }
-  & .sd-bottom span,
   & strong {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;
   }
-  & .sd-bottom span + svg,
   & .sd-option svg:last-child {
     margin-left: auto;
   }
@@ -380,21 +352,7 @@ html:has(.sd) {
   & dialog .sd-brand {
     display: none;
   }
-  @media (min-width: 901px) {
-    &[data-collapsed='true'] aside {
-      width: 60px;
-    }
-    &[data-collapsed='true'] aside :is(small, span, span + svg) {
-      display: none;
-    }
-    &[data-collapsed='true'] aside button {
-      justify-content: center;
-    }
-  }
   @media (max-width: 900px) {
-    & aside {
-      display: none;
-    }
     & .sd-menu {
       display: flex;
     }
