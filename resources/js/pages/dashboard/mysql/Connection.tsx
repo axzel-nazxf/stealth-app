@@ -8,6 +8,7 @@ type Access = {
   expires: number;
   writable: boolean;
   token?: string;
+  schemaChanged?: boolean;
 };
 
 const path = '/dashboard/databases/connections';
@@ -98,7 +99,8 @@ export function Connection({
   }
 
   const expiry = access && new Date(access.expires * 1000);
-  const active = expiry && expiry.getTime() > Date.now();
+  const unexpired = expiry && expiry.getTime() > Date.now();
+  const active = unexpired && !access?.schemaChanged;
 
   return (
     <section className="sd-panel wi-connection">
@@ -107,7 +109,13 @@ export function Connection({
           <KeyRound aria-hidden="true" /> MySQL client connection
         </h2>
         <span className="sd-state" data-live={Boolean(active)}>
-          {active ? 'Key active' : 'Key inactive'}
+          {!ready && !error
+            ? 'Checking key…'
+            : error && !ready
+              ? 'Status unavailable'
+              : active
+                ? 'Key active'
+                : 'Key inactive'}
         </span>
       </div>
       <div className="wi-connection-content">
@@ -134,7 +142,7 @@ export function Connection({
           >
             {active ? 'Replace key' : 'Generate key'}
           </button>
-          {active && (
+          {unexpired && (
             <button
               className="sd-border sd-danger"
               disabled={busy}
@@ -151,6 +159,11 @@ export function Connection({
             <time dateTime={expiry.toISOString()}>
               {expiry.toLocaleTimeString('en-GB', { timeZone: 'UTC' })} UTC
             </time>
+          </p>
+        )}
+        {unexpired && access?.schemaChanged && (
+          <p role="status">
+            The database schema changed. Generate a new key to reconnect.
           </p>
         )}
         {error && <p role="alert">{error}</p>}

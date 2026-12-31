@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -34,13 +37,14 @@ func (f *accessRequest) Rules() validation.Rules {
 }
 
 type grant struct {
-	UserID     int64     `json:"-"`
-	DatabaseID string    `json:"databaseId"`
-	SchemaID   string    `json:"-"`
-	Address    string    `json:"address"`
-	Expires    int64     `json:"expires"`
-	Writable   bool      `json:"writable"`
-	CreatedAt  time.Time `json:"-"`
+	UserID        int64     `json:"-"`
+	DatabaseID    string    `json:"databaseId"`
+	SchemaID      string    `json:"-"`
+	SchemaChanged bool      `json:"schemaChanged,omitempty"`
+	Address       string    `json:"address"`
+	Expires       int64     `json:"expires"`
+	Writable      bool      `json:"writable"`
+	CreatedAt     time.Time `json:"-"`
 }
 
 func fingerprint(key string) string {
@@ -75,9 +79,31 @@ func (Connections) Index(r *web.Request) *web.Response {
 	if err := auth.Authorize(r, models.ViewDashboard(models.RoleCustomer)); err != nil {
 		return web.Fail(err)
 	}
-	items, err := db.Select[grant](r, "SELECT database_id,address,expires,writable FROM mysql_connections WHERE user_id=? AND expires>?", models.CurrentUser(r).ID, time.Now().Unix())
+	user := models.CurrentUser(r)
+	items, err := db.Select[grant](r, "SELECT database_id,schema_id,address,expires,writable FROM mysql_connections WHERE user_id=? AND expires>?", user.ID, time.Now().Unix())
 	if err != nil {
 		return web.Fail(err)
+	}
+	if len(items) > 0 {
+		ctx, cancel := context.WithTimeout(r, 3*time.Second)
+		defer cancel()
+		pool, err := connect()
+		if err != nil {
+			return web.Abort(503)
+		}
+		defer pool.Close()
+		var raw []byte
+		var catalog manifest
+		err = pool.QueryRowContext(ctx, "SELECT manifest FROM workspaces WHERE owner=?", fmt.Sprintf("%dx%d", user.ID, user.CreatedAt.UnixMicro())).Scan(&raw)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return web.Abort(503)
+		}
+		if err == nil && json.Unmarshal(raw, &catalog) != nil {
+			return web.Abort(503)
+		}
+		for i := range items {
+			items[i].SchemaChanged = catalog.Schemas[items[i].DatabaseID] != items[i].SchemaID
+		}
 	}
 	return web.JSON(items).WithHeader("Cache-Control", "private, no-store")
 }

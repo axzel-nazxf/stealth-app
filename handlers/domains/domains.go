@@ -121,8 +121,12 @@ func (Verifications) Store(r *web.Request) *web.Response {
 	if len(claims) != 1 {
 		return web.Abort(404)
 	}
+	match, err := ownership(r, claims[0].Hostname, key)
+	if err != nil {
+		return web.Invalid("verification", "DNS lookup failed temporarily. Existing verification was kept. Try again shortly.")
+	}
 	var verified int64
-	if ownership(r, claims[0].Hostname, key) {
+	if match {
 		verified = time.Now().UTC().Unix()
 	}
 	if _, err = db.Exec(r, "UPDATE domain_checks SET verified=? WHERE user_id=? AND challenge=?", verified, user.ID, key); err != nil {

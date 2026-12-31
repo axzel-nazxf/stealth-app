@@ -1,5 +1,17 @@
 # Implementation progress
 
+## Hosting and domain regression fixes — 2026-12-31
+
+The project address form carries the revision captured when the dialog opened. The server rejects stale edits and removals, and changing the address advances the project revision. A stale project removal therefore also preserves a newly assigned hostname.
+
+An explicitly rejected deployment frees its reservation when the runner confirms the application is empty. The reservation survives ambiguous transport failures and preserved runner state. The DNS verifier distinguishes a failed lookup from a successful check that did not find ownership. A temporary lookup error preserves verification and the existing route. Users can disconnect an attached route while its destination is unpublished.
+
+Connection status compares the key's recorded MySQL schema to the current manifest. After a schema change, the dashboard marks the old key inactive and offers a replacement. The key's scope, IP check and expiration still apply.
+
+Go tests and vet, TypeScript, JavaScript tests, client and SSR builds, standalone lint and Prettier passed. Targeted browser and MySQL 8.4 probes confirmed that the new subdomain survives a stale confirmation, a disconnected domain stays offline after republishing and a replaced schema invalidates the old key in both the client and dashboard. Go tests simulated a busy runner and a temporary DNS failure. Fourteen browser scenarios passed on the first run and the public GitHub import scenario passed in a separate run after the signup rate limit reset. The isolated Node.js lifecycle scenario was skipped.
+
+The application and SSR release completed at 01:42 UTC. Production returned HTTP 200, the public browser smoke checks found no errors and served assets matched the build. The runner remained reachable with one workload assigned. Vite Plus could not start its formatter on this host. Its compatibility run reported formatting differences, and Prettier and standalone lint passed.
+
 ## Named project addresses — 2026-12-30
 
 Customers can open a project, choose **Project address**, and select a unique first-level subdomain under `cherome.my.id`. The address can be reserved while a project is in draft. It begins serving the selected static site or Node.js backend when the release is live. The existing DNS wildcard and certificate provide HTTPS. The dashboard offers a public link and a copy action, plus controls to edit or remove the address.

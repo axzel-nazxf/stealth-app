@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"go.laravel.com/db"
@@ -159,4 +160,52 @@ func TestRunnerOverviewScopesDeploymentsAndSeparatesUnknownFromStopped(t *testin
 	remote.Close()
 	c.ActingAs(&owner).Get("/dashboard/monitoring").AssertOK().AssertProp("backends.0.status", nil).AssertPropMissing("backends.0.url")
 	c.ActingAs(&admin).Get("/admin/incidents").AssertOK().AssertPropMissing("runnerSummary")
+}
+
+func TestBusyRunnerDoesNotKeepUnusedReservations(t *testing.T) {
+	var busy atomic.Bool
+	var calls atomic.Int32
+	busy.Store(true)
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "PUT" {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, "{}")
+			return
+		}
+		calls.Add(1)
+		if busy.Load() {
+			http.Error(w, "The runner is busy. Try again shortly.", 503)
+			return
+		}
+		w.WriteHeader(204)
+	}))
+	defer remote.Close()
+	t.Setenv("STEALTH_RUNNER_URL", remote.URL)
+	t.Setenv("STEALTH_RUNNER_TOKEN", strings.Repeat("a", 40))
+	t.Setenv("STEALTH_APPLICATIONS_URL", "http://localhost:8144")
+	c := tests.New(t, laraveltest.Env(map[string]string{"APP_URL": "http://127.0.0.1:8142"}))
+	owner := c.Create(factories.User)
+	for i := 1; i <= 3; i++ {
+		name := fmt.Sprintf("busy-review-%d", i)
+		c.ActingAs(&owner).Post("/dashboard/projects", url.Values{"name": {name}}).AssertOK()
+		id, err := db.Table("workspace_projects").WhereEq("user_id", owner.ID).WhereEq("name", name).Value[int64](c.Context(), "id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := fmt.Sprintf("/dashboard/projects/%d", id)
+		if i == 3 {
+			busy.Store(false)
+		}
+		response := c.ActingAs(&owner).From(path).Upload(path+"/application", url.Values{"revision": {"0"}}, siteArchive(t, map[string]string{"server.cjs": "void 0;"}))
+		if i == 3 {
+			response.AssertRedirect(path)
+		} else {
+			response.AssertInvalid("archive")
+		}
+
+	}
+	count, err := db.SelectOne[int](c.Context(), "SELECT count(*) FROM workspace_applications a JOIN workspace_projects p ON a.workspace_project_id=p.id WHERE p.user_id=?", owner.ID)
+	if err != nil || count != 1 || calls.Load() != 3 {
+		t.Fatalf("slots=%d runner calls=%d err=%v", count, calls.Load(), err)
+	}
 }

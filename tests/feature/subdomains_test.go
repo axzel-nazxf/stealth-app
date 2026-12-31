@@ -29,21 +29,27 @@ func TestManagedSubdomains(t *testing.T) {
 	}
 	first := create(&a, "store")
 	second := create(&b, "another-store")
-	name := func(label string) url.Values { return url.Values{"label": {label}, "target": {"site"}} }
+	name := func(label string, revision int) url.Values {
+		return url.Values{"label": {label}, "target": {"site"}, "revision": {fmt.Sprint(revision)}}
+	}
 
-	c.ActingAs(&admin).Post(first+"/subdomain", name("toko-andi")).AssertForbidden()
-	c.ActingAs(&b).Post(first+"/subdomain", name("toko-andi")).AssertNotFound()
-	c.ActingAs(&a).From(first).Post(first+"/subdomain", name("ai")).AssertInvalid("label")
-	c.ActingAs(&a).Post(first+"/subdomain", name("TOKO-ANDI")).AssertRedirect(first)
+	c.ActingAs(&admin).Post(first+"/subdomain", name("toko-andi", 1)).AssertForbidden()
+	c.ActingAs(&b).Post(first+"/subdomain", name("toko-andi", 1)).AssertNotFound()
+	c.ActingAs(&a).From(first).Post(first+"/subdomain", name("ai", 1)).AssertInvalid("label")
+	c.ActingAs(&a).Post(first+"/subdomain", name("TOKO-ANDI", 1)).AssertRedirect(first)
 	c.ActingAs(&a).Get(first).AssertProp("workspace.subdomain.url", "https://toko-andi.host.example.net/")
-	c.ActingAs(&b).Post(second+"/subdomain", name("other-shop")).AssertRedirect(second)
-	c.ActingAs(&b).From(second).Post(second+"/subdomain", name("toko-andi")).AssertInvalid("label")
+	c.ActingAs(&b).Post(second+"/subdomain", name("other-shop", 1)).AssertRedirect(second)
+	c.ActingAs(&b).From(second).Post(second+"/subdomain", name("toko-andi", 2)).AssertInvalid("label")
 	c.ActingAs(&b).Get(second).AssertProp("workspace.subdomain.label", "other-shop")
 	c.ActingAs(&b).DeleteJSON(first+"/subdomain", map[string]string{}).AssertNotFound()
-	c.ActingAs(&a).Post(first+"/subdomain", name("new-toko")).AssertRedirect(first)
-	c.ActingAs(&b).From(second).Post(second+"/subdomain", name("toko-andi")).AssertInvalid("label")
-	c.ActingAs(&a).DeleteJSON(first, map[string]int{"revision": 1}).AssertRedirect("/dashboard")
-	c.ActingAs(&b).From(second).Post(second+"/subdomain", name("new-toko")).AssertInvalid("label")
-	c.ActingAs(&b).DeleteJSON(second+"/subdomain", map[string]string{}).AssertRedirect(second)
+	c.ActingAs(&a).Post(first+"/subdomain", name("new-toko", 2)).AssertRedirect(first)
+	c.ActingAs(&b).From(second).Post(second+"/subdomain", name("toko-andi", 2)).AssertInvalid("label")
+	c.ActingAs(&a).From(first).DeleteJSON(first+"/subdomain", map[string]int{"revision": 2}).AssertInvalid("revision")
+	c.ActingAs(&a).From(first).Post(first+"/subdomain", name("stale-edit", 2)).AssertInvalid("revision")
+	c.ActingAs(&a).From(first).DeleteJSON(first, map[string]int{"revision": 2}).AssertInvalid("revision")
+	c.ActingAs(&a).Get(first).AssertProp("workspace.subdomain.label", "new-toko")
+	c.ActingAs(&a).DeleteJSON(first, map[string]int{"revision": 3}).AssertRedirect("/dashboard")
+	c.ActingAs(&b).From(second).Post(second+"/subdomain", name("new-toko", 2)).AssertInvalid("label")
+	c.ActingAs(&b).DeleteJSON(second+"/subdomain", map[string]int{"revision": 2}).AssertRedirect(second)
 	c.ActingAs(&b).Get(second).AssertProp("workspace.subdomain.label", "")
 }

@@ -1398,10 +1398,27 @@ test('a project claims, publishes, changes and retires a named subdomain', async
       ).toBe(true);
     }
   }
-  await button('Edit address').click();
-  await page.getByLabel('Subdomain', { exact: true }).fill(label + '-new');
-  await button('Save address').click();
-  await expect(link).toContainText(label + '-new.localhost');
+  const stale = await page.context().newPage();
+  try {
+    await stale.goto(page.url());
+    await stale
+      .getByRole('button', { name: 'Remove address', exact: true })
+      .click();
+    await expect(stale.getByRole('dialog')).toContainText(label + '.localhost');
+    await button('Edit address').click();
+    await page.getByLabel('Subdomain', { exact: true }).fill(label + '-new');
+    await button('Save address').click();
+    await expect(link).toContainText(label + '-new.localhost');
+    await stale
+      .getByRole('button', { name: 'Retire address', exact: true })
+      .click();
+    await expect(stale.getByRole('dialog').getByRole('alert')).toContainText(
+      'The project changed.',
+    );
+  } finally {
+    await stale.close();
+  }
+
   expect((await page.request.get(first)).status()).toBe(404);
   const second = (await link.getAttribute('href'))!;
   expect((await page.request.get(second)).status()).toBe(200);

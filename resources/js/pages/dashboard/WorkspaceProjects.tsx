@@ -516,6 +516,7 @@ function ProjectDetails({
         <ProjectAddress
           address={subdomain}
           projectName={project.name}
+          revision={project.revision}
           path={path}
           published={Boolean(hosting?.url)}
           running={Boolean(application?.running)}

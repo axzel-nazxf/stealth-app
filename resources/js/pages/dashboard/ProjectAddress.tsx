@@ -13,6 +13,7 @@ export type Subdomain = {
 export function ProjectAddress({
   address,
   projectName,
+  revision,
   path,
   published,
   running,
@@ -20,12 +21,17 @@ export function ProjectAddress({
 }: {
   address: Subdomain;
   projectName: string;
+  revision: number;
   path: string;
   published: boolean;
   running: boolean;
   backendEnabled: boolean;
 }) {
-  const [dialog, setDialog] = useState<'edit' | 'remove'>();
+  const [dialog, setDialog] = useState<{
+    kind: 'edit' | 'remove';
+    revision: number;
+    address: Subdomain;
+  }>();
   const [message, setMessage] = useState('');
   const [label, setLabel] = useState('');
   const endpoint = path + '/subdomain';
@@ -33,12 +39,13 @@ export function ProjectAddress({
   const live = address.target === 'site' ? published : running;
   const hostname = address.label + address.suffix;
   const labelChanged =
-    hasAddress && label.trim().toLowerCase() !== address.label;
+    Boolean(dialog?.address.label) &&
+    label.trim().toLowerCase() !== dialog?.address.label;
 
   function edit() {
     setLabel(address.label || projectName);
     setMessage('');
-    setDialog('edit');
+    setDialog({ kind: 'edit', revision, address });
   }
 
   async function copy() {
@@ -96,7 +103,7 @@ export function ProjectAddress({
                 className="sd-border sd-danger"
                 onClick={() => {
                   setMessage('');
-                  setDialog('remove');
+                  setDialog({ kind: 'remove', revision, address });
                 }}
               >
                 Remove address
@@ -111,9 +118,11 @@ export function ProjectAddress({
         )}
       </div>
 
-      {dialog === 'edit' && (
+      {dialog?.kind === 'edit' && (
         <Modal
-          title={hasAddress ? 'Edit project address' : 'Choose subdomain'}
+          title={
+            dialog.address.label ? 'Edit project address' : 'Choose subdomain'
+          }
           close={() => setDialog(undefined)}
         >
           <Form
@@ -124,6 +133,8 @@ export function ProjectAddress({
           >
             {({ errors, processing }) => (
               <>
+                <input type="hidden" name="revision" value={dialog.revision} />
+                {errors.revision && <p role="alert">{errors.revision}</p>}
                 <label>
                   Subdomain
                   <input
@@ -148,7 +159,7 @@ export function ProjectAddress({
                   <select
                     name="target"
                     defaultValue={
-                      address.target ||
+                      dialog.address.target ||
                       (!published && running ? 'backend' : 'site')
                     }
                   >
@@ -160,11 +171,16 @@ export function ProjectAddress({
                 </label>
                 {errors.target && <p role="alert">{errors.target}</p>}
                 {labelChanged && (
-                  <p>Changing the name permanently retires {hostname}.</p>
+                  <p>
+                    Changing the name permanently retires{' '}
+                    {dialog.address.label + dialog.address.suffix}.
+                  </p>
                 )}
                 <button
                   className="sd-primary"
-                  disabled={processing || !label.trim()}
+                  disabled={
+                    processing || !label.trim() || Boolean(errors.revision)
+                  }
                 >
                   {processing ? 'Saving…' : 'Save address'}
                 </button>
@@ -174,14 +190,14 @@ export function ProjectAddress({
         </Modal>
       )}
 
-      {dialog === 'remove' && (
+      {dialog?.kind === 'remove' && (
         <Modal
           title="Remove project address"
           close={() => setDialog(undefined)}
         >
           <p>
-            {hostname} will stop serving this project. The name cannot be
-            claimed again.
+            {dialog.address.label + dialog.address.suffix} will stop serving
+            this project. The name cannot be claimed again.
           </p>
           <Form
             method="delete"
@@ -189,8 +205,10 @@ export function ProjectAddress({
             onSuccess={() => setDialog(undefined)}
             disableWhileProcessing
           >
-            {({ processing }) => (
+            {({ processing, errors }) => (
               <>
+                <input type="hidden" name="revision" value={dialog.revision} />
+                {errors.revision && <p role="alert">{errors.revision}</p>}
                 <button
                   type="button"
                   data-initial-focus
@@ -198,7 +216,10 @@ export function ProjectAddress({
                 >
                   Cancel
                 </button>
-                <button className="sd-border sd-danger" disabled={processing}>
+                <button
+                  className="sd-border sd-danger"
+                  disabled={processing || Boolean(errors.revision)}
+                >
                   Retire address
                 </button>
               </>

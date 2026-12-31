@@ -19,13 +19,14 @@ import (
 type Subdomains struct{}
 
 type subdomainInput struct {
-	Label  string `json:"label"`
-	Target string `json:"target"`
+	Revision int64  `json:"revision"`
+	Label    string `json:"label"`
+	Target   string `json:"target"`
 }
 
 func (f *subdomainInput) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Label, rule.Required, rule.Max(63)),
-		rule.Field(&f.Target, rule.Required, rule.Max(7)))
+		rule.Field(&f.Target, rule.Required, rule.Max(7)), rule.Field(&f.Revision, rule.Min(1)))
 }
 
 type subdomain struct {
@@ -36,6 +37,9 @@ type subdomain struct {
 }
 
 var errSubdomainTaken = errors.New("subdomain already claimed")
+var errSubdomainChanged = errors.New("project address changed")
+
+const subdomainChanged = "The project changed. Close this dialog and review the current address."
 
 func projectSubdomain(ctx context.Context, projectID int64, origin hosting.Origin) (subdomain, error) {
 	values, err := db.Table("managed_subdomains").Select("label", "target").WhereEq("workspace_project_id", projectID).Get[subdomain](ctx)
@@ -74,8 +78,12 @@ func (Subdomains) Store(r *web.Request) *web.Response {
 		return web.Invalid("target", "Choose a static site or backend.")
 	}
 	err = db.Transaction(r, func(ctx context.Context) error {
-		if _, err := lockProject(ctx, project); err != nil {
+		current, err := lockProject(ctx, project)
+		if err != nil {
 			return err
+		}
+		if current.Revision != input.Revision {
+			return errSubdomainChanged
 		}
 		if _, err := db.Exec(ctx, "UPDATE managed_subdomains SET workspace_project_id=NULL WHERE workspace_project_id=? AND label<>?", project.ID, label); err != nil {
 			return err
@@ -93,8 +101,11 @@ func (Subdomains) Store(r *web.Request) *web.Response {
 		if n == 0 {
 			return errSubdomainTaken
 		}
-		return nil
+		return current.RecordChange(ctx)
 	})
+	if errors.Is(err, errSubdomainChanged) {
+		return web.Invalid("revision", subdomainChanged)
+	}
 	if errors.Is(err, errSubdomainTaken) {
 		return web.Invalid("label", "This subdomain is already in use or has been retired. Choose another name.")
 	}
@@ -110,7 +121,27 @@ func (Subdomains) Destroy(r *web.Request) *web.Response {
 	if response != nil {
 		return response
 	}
-	if _, err := db.Exec(r, "UPDATE managed_subdomains SET workspace_project_id=NULL WHERE workspace_project_id=?", project.ID); err != nil {
+	input, err := r.Validate[ProjectRemoval]()
+	if err != nil {
+		return web.Fail(err)
+	}
+	err = db.Transaction(r, func(ctx context.Context) error {
+		current, err := lockProject(ctx, project)
+		if err != nil {
+			return err
+		}
+		if current.Revision != input.Revision {
+			return errSubdomainChanged
+		}
+		if _, err := db.Exec(ctx, "UPDATE managed_subdomains SET workspace_project_id=NULL WHERE workspace_project_id=?", current.ID); err != nil {
+			return err
+		}
+		return current.RecordChange(ctx)
+	})
+	if errors.Is(err, errSubdomainChanged) {
+		return web.Invalid("revision", subdomainChanged)
+	}
+	if err != nil {
 		return web.Fail(err)
 	}
 	inertia.Flash(r, "notice", "Project address retired.")

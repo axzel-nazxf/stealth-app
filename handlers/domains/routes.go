@@ -2,6 +2,7 @@ package domains
 
 import (
 	"context"
+	"errors"
 	"net"
 	"time"
 
@@ -23,11 +24,17 @@ func (f *destination) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.ProjectID, rule.Min(1)), rule.Field(&f.Target, rule.Required, rule.Max(16)))
 }
 
-func ownership(ctx context.Context, name, key string) bool {
+func ownership(ctx context.Context, name, key string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	records, err := net.DefaultResolver.LookupTXT(ctx, "_stealth."+name+".")
-	return err == nil && matches(key, records)
+	if dns, ok := errors.AsType[*net.DNSError](err); ok && dns.IsNotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return matches(key, records), nil
 }
 
 func (Routes) Store(r *web.Request) *web.Response {
@@ -50,7 +57,14 @@ func (Routes) Store(r *web.Request) *web.Response {
 	if len(list) != 1 {
 		return web.Abort(404)
 	}
-	if list[0].Verified == 0 || !ownership(r, list[0].Hostname, challenge) {
+	if list[0].Verified == 0 {
+		return web.Invalid("target", "Verify the TXT record before connecting this hostname.")
+	}
+	match, err := ownership(r, list[0].Hostname, challenge)
+	if err != nil {
+		return web.Invalid("target", "DNS lookup failed temporarily. Try again shortly.")
+	}
+	if !match {
 		return web.Invalid("target", "Verify the TXT record before connecting this hostname.")
 	}
 	ok, err := attach(r, user.ID, challenge, f)

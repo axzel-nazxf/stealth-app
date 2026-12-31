@@ -125,7 +125,7 @@ JOIN workspace_projects AS projects ON projects.id = applications.workspace_proj
 		}
 		return web.Fail(err)
 	}
-	err = changeApplication(r, project, func(ctx context.Context, key string) error {
+	err = changeApplication(r, project, client, func(ctx context.Context, key string) error {
 		return client.Deploy(ctx, key, input.Revision, archive)
 	})
 	return applicationResponse(r, project.ID, "archive", "Application deployed.", err)
@@ -147,7 +147,7 @@ func (ApplicationRollback) Store(r *web.Request) *web.Response {
 	if response := limitApplicationChanges(r, project.UserID, "revision"); response != nil {
 		return response
 	}
-	err = changeApplication(r, project, func(ctx context.Context, key string) error {
+	err = changeApplication(r, project, client, func(ctx context.Context, key string) error {
 		return client.Rollback(ctx, key, input.Revision)
 	})
 	return applicationResponse(r, project.ID, "revision", "Application rolled back.", err)
@@ -164,8 +164,9 @@ func limitApplicationChanges(r *web.Request, userID int64, field string) *web.Re
 	return nil
 }
 
-func changeApplication(ctx context.Context, project models.WorkspaceProject, change func(context.Context, string) error) error {
-	return db.Transaction(ctx, func(ctx context.Context) error {
+func changeApplication(ctx context.Context, project models.WorkspaceProject, client runner.Client, change func(context.Context, string) error) error {
+	var rejection error
+	err := db.Transaction(ctx, func(ctx context.Context) error {
 		if _, err := lockProject(ctx, project); err != nil {
 			return err
 		}
@@ -177,10 +178,27 @@ func changeApplication(ctx context.Context, project models.WorkspaceProject, cha
 			return runner.ErrUnavailable
 		}
 		if err := change(ctx, key); err != nil {
-			return err
+			rejected, ok := errors.AsType[*runner.Rejected](err)
+			if !ok || rejected.Status != http.StatusServiceUnavailable {
+				return err
+			}
+			// Preserve the key after transport failures or when the runner still has state.
+			status, lookupErr := client.Show(ctx, key)
+			if lookupErr != nil || status != (runner.Status{}) {
+				return err
+			}
+			if _, deleteErr := db.Table("workspace_applications").WhereEq("workspace_project_id", project.ID).WhereEq("application_key", key).Delete(ctx); deleteErr != nil {
+				return deleteErr
+			}
+			rejection = err
+			return nil
 		}
 		return project.RecordChange(ctx)
 	})
+	if err != nil {
+		return err
+	}
+	return rejection
 }
 
 func removeApplication(ctx context.Context, projectID int64) error {

@@ -86,13 +86,17 @@ export function DomainRoute({
     }
   }
 
-  if (!item.verified) return null;
+  const attached = item.projectId > 0;
+  const online = Boolean(item.verified && selected && item.url);
+  if (!item.verified && !attached) return null;
   return (
     <div className="wi-route">
       <h3>
         <Route aria-hidden="true" /> Route to a project
       </h3>
-      {options.length > 0 ? (
+      {!item.verified ? (
+        <p>Verify ownership again to activate the saved route.</p>
+      ) : options.length > 0 ? (
         <Form
           method="post"
           action={action}
@@ -121,7 +125,7 @@ export function DomainRoute({
               <input name="projectId" type="hidden" value={projectId ?? ''} />
               <input name="target" type="hidden" value={target ?? ''} />
               <button className="sd-primary" disabled={!choice || processing}>
-                {selected ? 'Update route' : 'Connect route'}
+                {attached ? 'Update route' : 'Connect route'}
               </button>
               {errors.target && <p role="alert">{errors.target}</p>}
             </>
@@ -133,7 +137,7 @@ export function DomainRoute({
           hostname.
         </p>
       )}
-      {selected && item.url && (
+      {online && selected && (
         <>
           <p>
             Connected to {selected.project.name} · {selected.label}.
@@ -171,14 +175,23 @@ export function DomainRoute({
               <Copy aria-hidden="true" /> Copy Worker code
             </button>
           </details>
+        </>
+      )}
+      {attached && (
+        <>
+          {!online && item.verified && (
+            <p>Route saved. The destination is currently unavailable.</p>
+          )}
           <div className="wi-connection-actions">
-            <button
-              className="sd-border"
-              disabled={busy}
-              onClick={() => void check()}
-            >
-              {busy ? 'Checking…' : 'Check HTTPS'}
-            </button>
+            {online && (
+              <button
+                className="sd-border"
+                disabled={busy}
+                onClick={() => void check()}
+              >
+                {busy ? 'Checking…' : 'Check HTTPS'}
+              </button>
+            )}
             <Form
               method="delete"
               action={action}
