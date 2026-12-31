@@ -1428,3 +1428,210 @@ test('a project claims, publishes, changes and retires a named subdomain', async
   expect((await page.request.get(second)).status()).toBe(404);
   expect((await page.request.get(canonical)).status()).toBe(200);
 });
+
+test('architecture canvas saves positions and connections across tabs', async ({
+  page,
+}) => {
+  test.skip(!baseURL, 'Set STEALTH_TEST_URL to an isolated loopback instance');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await createAccount(page, 'Architecture owner');
+  await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('atelier');
+  await page.getByRole('button', { name: 'Create project' }).click();
+  const architecture = page.getByRole('region', { name: 'Architecture' });
+  await expect(architecture.getByText('Start with a service')).toBeVisible();
+
+  for (const [name, kind] of [
+    ['storefront', 'Web app'],
+    ['checkout-api', 'API'],
+    ['orders-db', 'MySQL'],
+  ]) {
+    await architecture
+      .getByRole('button', { name: 'Add service', exact: true })
+      .click();
+    await page.getByLabel('Service name').fill(name);
+    await page.getByLabel('Service type').selectOption(kind);
+    await page.getByRole('button', { name: 'Add service definition' }).click();
+    await expect(
+      architecture.getByRole('button', { name: `Remove ${name}`, exact: true }),
+    ).toBeVisible();
+  }
+
+  const stale = await page.context().newPage();
+  await stale.goto(page.url());
+  await page.bringToFront();
+  const canvas = architecture.locator('.react-flow');
+  const node = canvas.locator(
+    '.react-flow__node[aria-label="checkout-api, API"]',
+  );
+  await expect(node).toBeVisible();
+  const initialPosition = await node.evaluate(
+    (element) => element.style.transform,
+  );
+  await node.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect
+    .poll(() => node.evaluate((element) => element.style.transform))
+    .not.toBe(initialPosition);
+  await page.keyboard.press('Escape');
+
+  const storefront = canvas.locator(
+    '.react-flow__node[aria-label="storefront, Web app"]',
+  );
+  const database = canvas.locator(
+    '.react-flow__node[aria-label="orders-db, MySQL"]',
+  );
+  const start = await storefront.boundingBox();
+  expect(start).not.toBeNull();
+  await page.mouse.move(
+    start!.x + start!.width / 2,
+    start!.y + start!.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    start!.x + start!.width / 2,
+    start!.y + start!.height / 2 - 45,
+    { steps: 12 },
+  );
+  await page.mouse.up();
+  const moved = await storefront.evaluate((element) => element.style.transform);
+  expect(moved).not.toBe('translate(0px, 0px)');
+
+  const from = architecture.getByRole('combobox', {
+    name: 'From',
+    exact: true,
+  });
+  const to = architecture.getByRole('combobox', { name: 'To', exact: true });
+  await from.selectOption({ label: 'storefront' });
+  await to.selectOption({ label: 'checkout-api' });
+  const add = architecture.getByRole('button', { name: 'Add connection' });
+  await add.focus();
+  await page.keyboard.press('Enter');
+  // The port-to-port interaction uses the same validation as the accessible editor.
+  const output = await node.locator('.react-flow__handle-right').boundingBox();
+  const input = await database
+    .locator('.react-flow__handle-left')
+    .boundingBox();
+  expect(output).not.toBeNull();
+  expect(input).not.toBeNull();
+  await page.mouse.move(
+    output!.x + output!.width / 2,
+    output!.y + output!.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    input!.x + input!.width / 2,
+    input!.y + input!.height / 2,
+    { steps: 12 },
+  );
+  await page.mouse.up();
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
+
+  await architecture.getByRole('button', { name: 'Save layout' }).click();
+  await expect(
+    page.getByText('Architecture saved.', { exact: true }),
+  ).toBeVisible();
+  await stale.getByRole('button', { name: 'Auto-arrange' }).click();
+  await stale.getByRole('button', { name: 'Save layout' }).click();
+  await expect(stale.getByRole('alert')).toContainText('The project changed');
+  await stale.getByRole('button', { name: 'Discard edits and reload' }).click();
+  await expect(stale.locator('.react-flow__edge')).toHaveCount(2);
+  await stale.close();
+
+  await page.reload();
+  await expect
+    .poll(() => storefront.evaluate((element) => element.style.transform))
+    .toBe(moved);
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
+  const fit = architecture.getByRole('button', { name: 'Fit all services' });
+  await fit.focus();
+  await page.keyboard.press('Enter');
+  const viewport = canvas.locator('.react-flow__viewport');
+  const originalView = await viewport.evaluate(
+    (element) => element.style.transform,
+  );
+  await architecture.getByRole('button', { name: 'Zoom in' }).click();
+  await expect
+    .poll(() => viewport.evaluate((element) => element.style.transform))
+    .not.toBe(originalView);
+  await fit.click();
+
+  const evidenceDirectory = process.env.STEALTH_ARCHITECTURE_SCREENSHOTS;
+  for (const theme of ['Light', 'Dark']) {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByRole('button', { name: 'Preferences' }).click();
+    await page.getByRole('button', { name: theme, exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-theme',
+      theme.toLowerCase(),
+    );
+    await page.keyboard.press('Escape');
+    for (const width of [320, 390, 768, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        )
+        .toBe(true);
+      const addService = await architecture
+        .getByRole('button', { name: 'Add service', exact: true })
+        .boundingBox();
+      const viewToggle = await architecture
+        .getByRole('group', { name: 'Architecture view' })
+        .boundingBox();
+      expect(addService!.y + addService!.height).toBeLessThanOrEqual(
+        viewToggle!.y,
+      );
+      const mode = width <= 700 ? 'List' : 'Canvas';
+      await expect(
+        architecture.getByRole('button', { name: mode, exact: true }),
+      ).toHaveAttribute('aria-pressed', 'true');
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
+    if (evidenceDirectory) {
+      await fit.click();
+      await architecture.screenshot({
+        path: join(
+          evidenceDirectory,
+          `stealth-architecture-${theme.toLowerCase()}.png`,
+        ),
+      });
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 950 });
+  await expect(canvas).toHaveCount(0);
+  if (evidenceDirectory) {
+    await architecture.screenshot({
+      path: join(evidenceDirectory, 'stealth-architecture-mobile.png'),
+    });
+  }
+  await architecture
+    .getByRole('button', { name: 'Canvas', exact: true })
+    .click();
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
+  await architecture.getByRole('button', { name: 'List', exact: true }).click();
+  await architecture
+    .getByRole('button', {
+      name: 'Remove connection from storefront to checkout-api',
+    })
+    .click();
+  await architecture.getByRole('button', { name: 'Save layout' }).click();
+  await expect(
+    page.getByText('Architecture saved.', { exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    architecture.getByRole('button', {
+      name: 'Remove connection from checkout-api to orders-db',
+    }),
+  ).toBeVisible();
+  await expect(
+    architecture.getByRole('button', {
+      name: 'Remove connection from storefront to checkout-api',
+    }),
+  ).toHaveCount(0);
+});

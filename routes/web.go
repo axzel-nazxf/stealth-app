@@ -79,6 +79,7 @@ func Web(route *routing.Router, _ *config.Config) {
 		route.Delete(project, projects.Destroy).Limits(web.Limits{Body: 8 << 10})
 		route.Post(project+"/subdomain", projects.Subdomains{}.Store).Limits(web.Limits{Body: 4096})
 		route.Delete(project+"/subdomain", projects.Subdomains{}.Destroy)
+		route.Patch(project+"/architecture", projects.Architecture{}.Update).Limits(web.Limits{Body: 64 << 10})
 		route.Post(project+"/services", projects.Services{}.Store).Limits(web.Limits{Body: 8 << 10})
 		route.Delete(project+"/services/{service}", projects.Services{}.Destroy)
 		route.Post(project+"/deployment", projects.Deployment{}.Store).Limits(web.Limits{Uploads: hosting.MaxUploadBytes, Body: hosting.MaxUploadBytes + (64 << 10)})

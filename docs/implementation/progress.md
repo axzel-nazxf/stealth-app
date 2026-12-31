@@ -881,3 +881,15 @@ The loopback app used an isolated PostgreSQL instance, SSR, a read-only site ser
 Go tests, vet, seven JavaScript tests, TypeScript, Prettier, standalone Oxlint and the client and SSR builds passed. Vite Plus required local CPU emulation and reported formatting differences against Prettier in 131 files.
 
 Hosted object storage, managed MySQL, GitHub deployment, outbound recovery mail, verified payments, off-site recovery and load testing remain open. The new request counts and application slots do not measure historical resource usage or host capacity. The private beta readiness criteria are still open.
+
+## 2026-12-31 · Project architecture canvas
+
+Project details open with an interactive map of the customer's service definitions. Nodes show their type, and the sidebar contains the same services and their directed connections. Customers can drag nodes, move a focused node with the keyboard, fit or zoom the map, arrange nodes automatically and create connections with either the ports or the labeled selectors. The list is the default on narrow screens. Static and backend deployment controls and the project address follow the architecture panel.
+
+A new PostgreSQL migration stores the diagram per project. The save checks the customer role, project ownership, service membership and project revision in a transaction. Removing a service removes its entries from the displayed diagram. The map documents dependencies. Deployment and network settings are managed through their existing workflows.
+
+Playwright verified node dragging and keyboard movement, port and selector connections, zoom, fit, saving, reloading, removing a link and a conflict between two tabs. Light and dark layouts fit at 320, 390, 768, 1280, 1440 and 1920 px. The mobile check confirms that the Add service action sits above the view controls. Workspace privacy, role navigation and landing keyboard and touch checks passed in the same isolated environment. The captures are `stealth-architecture-light.png`, `stealth-architecture-dark.png` and `stealth-architecture-mobile.png`.
+
+Go tests and vet, TypeScript, seven JavaScript tests, standalone Oxlint, Prettier and both frontend builds passed. Vite Plus could not start its native formatter on the VPS CPU. The compatible run reported its formatting differences against the repository's Prettier style.
+
+Deployed to [nazxf.my.id](https://nazxf.my.id) at 02:40 UTC. The architecture migration completed and the public health endpoint returned HTTP 200. The public project stylesheet changed to `WorkspaceProjects-CizPHIPC.css` and the new architecture assets matched the verified build. The landing, sign-in, sign-up, password recovery and public status pages loaded without browser errors. Unauthenticated dashboard and admin visits reached sign-in.

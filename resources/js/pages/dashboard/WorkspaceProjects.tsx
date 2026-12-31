@@ -1,4 +1,9 @@
 import { ProjectAddress, type Subdomain } from './ProjectAddress';
+import {
+  ProjectArchitecture,
+  serviceIcons,
+  type ArchitectureLayout,
+} from './ProjectArchitecture';
 import { Form, Link, router, usePage } from '@inertiajs/react';
 import {
   LayoutGrid,
@@ -13,10 +18,7 @@ import {
   Plus,
   ChevronRight,
   Server,
-  Database,
   Globe,
-  Code,
-  Workflow,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ResourceStrip, type Usage } from './WorkspaceInsights';
@@ -54,6 +56,7 @@ export type Workspace = {
   lastPage?: number;
   project?: Project;
   services?: Service[] | null;
+  architecture?: ArchitectureLayout;
   hosting?: Hosting;
   application?: ApplicationHosting;
   subdomain?: Subdomain | null;
@@ -62,14 +65,6 @@ export type Workspace = {
 const serviceKinds = ['Web app', 'API', 'Worker', 'Static site', 'MySQL'];
 const projectPath = (project: Pick<Project, 'id'>) =>
   `/dashboard/projects/${project.id}`;
-
-const serviceIcons: Record<string, typeof Server> = {
-  'Web app': Globe,
-  API: Code,
-  Worker: Workflow,
-  'Static site': Globe,
-  MySQL: Database,
-};
 
 export function ProjectRows({ projects }: { projects: ProjectSummary[] }) {
   return (
@@ -477,12 +472,14 @@ function ProjectList({
 function ProjectDetails({
   project,
   services,
+  architecture,
   hosting,
   application,
   subdomain,
 }: {
   project: Project;
   services: Service[];
+  architecture?: ArchitectureLayout;
   hosting?: Hosting;
   application?: ApplicationHosting;
   subdomain?: Subdomain | null;
@@ -506,6 +503,14 @@ function ProjectDetails({
           Rename project
         </button>
       </div>
+      <ProjectArchitecture
+        path={path}
+        revision={project.revision}
+        services={services}
+        layout={architecture}
+        addService={() => setDialog('service')}
+        removeService={setRemoval}
+      />
       <div className="sp-hosting-grid">
         {hosting && <SiteDeployment projectPath={path} hosting={hosting} />}
         {application && (
@@ -523,46 +528,6 @@ function ProjectDetails({
           backendEnabled={Boolean(application?.enabled)}
         />
       )}
-      <section className="sd-panel" aria-labelledby="sp-services">
-        <div className="sd-panel-head">
-          <h2 id="sp-services">
-            Service definitions{' '}
-            <span className="sd-count">{services.length}</span>
-          </h2>
-          <button className="sd-primary" onClick={() => setDialog('service')}>
-            <Plus aria-hidden="true" /> Add service
-          </button>
-        </div>
-        {!services.length && (
-          <p className="sp-description">
-            Add an app, API, worker, static site or database to document your
-            project. Service definitions do not provision resources.
-          </p>
-        )}
-        {services.length > 0 && (
-          <ul className="sp-list">
-            {services.map((service) => {
-              const Icon = serviceIcons[service.kind] ?? Server;
-              return (
-                <li className="sp-service" key={service.id}>
-                  <Icon aria-hidden="true" />
-                  <div>
-                    <span>{service.name}</span>
-                    <small>{service.kind}</small>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setRemoval(service)}
-                    aria-label={'Remove ' + service.name}
-                  >
-                    Remove
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
       <button
         className="sd-danger sp-delete"
         onClick={() => setDialog('delete')}
@@ -699,6 +664,7 @@ export function WorkspaceProjects({
   lastPage = 1,
   project,
   services,
+  architecture,
   hosting,
   application,
   subdomain,
@@ -716,6 +682,7 @@ export function WorkspaceProjects({
           key={project.id}
           project={project}
           services={services ?? []}
+          architecture={architecture}
           hosting={hosting}
           application={application}
           subdomain={subdomain}

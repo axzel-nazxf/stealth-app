@@ -25,4 +25,5 @@ var All = []db.Migration{
 	{Name: "2026_12_30_000012_create_domain_checks", Run: createDomainChecks},
 	{Name: "2026_12_30_000013_create_customer_connections", Run: createCustomerConnections},
 	{Name: "2026_12_30_000014_create_managed_subdomains", Run: createManagedSubdomains},
+	{Name: "2026_12_30_000015_create_workspace_architectures", Run: createWorkspaceArchitectures},
 }

@@ -108,6 +108,10 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
+	layout, err := architectureFor(r, project.ID, services)
+	if err != nil {
+		return web.Fail(err)
+	}
 	site, err := hosting.Site(r, project.ID)
 	if err != nil {
 		return web.Fail(err)
@@ -130,7 +134,7 @@ func Show(r *web.Request) *web.Response {
 		siteURL = origin.SiteURL(site.SiteKey)
 	}
 	return dashboards.Projects(r, inertia.Props{
-		"project": project, "services": services, "subdomain": address, "application": application, "hosting": inertia.Props{
+		"project": project, "services": services, "architecture": layout, "subdomain": address, "application": application, "hosting": inertia.Props{
 			"enabled": originErr == nil, "site": site, "url": siteURL,
 		},
 	})

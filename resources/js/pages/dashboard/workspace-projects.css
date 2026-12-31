@@ -1,27 +1,10 @@
 .sd.sd-redesign .sd-workspace-home {
-  & .sp-list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-  }
-
-  & .sp-list li + li {
-    border-top: 1px solid var(--line);
-  }
-
-  & .sp-project-link,
-  & .sp-service {
+  & .sp-project-link {
     min-height: 52px;
     padding: 10px 16px;
     overflow-wrap: anywhere;
   }
 
-  & .sp-service > div {
-    flex: 1;
-  }
-  & .sp-service button {
-    color: var(--danger);
-  }
   & .sp-site-details .sp-deployment-state[data-running='false'] {
     color: var(--danger);
   }
@@ -59,23 +42,6 @@
     border-radius: 8px;
     margin-top: 8px;
     font: 12px/1.6 var(--sd-mono);
-  }
-
-  & .sp-service {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  & .sp-service small {
-    margin: 0;
-  }
-
-  & .sp-description {
-    margin: 0;
-    padding: 16px;
-    color: var(--muted);
   }
 
   & .sp-hosting {
@@ -590,10 +556,6 @@
     border-radius: 8px;
     background: var(--surface);
     font-size: 14px;
-  }
-  & .sp-service {
-    gap: 16px;
-    padding: 12px 20px;
   }
   & .sp-delete {
     border: 1px solid var(--line);
